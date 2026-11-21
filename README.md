@@ -1,6 +1,9 @@
 # VTS 无面捕插件
 
-> **版本 0.1.0**（2026-11-22）· 更新记录见 [CHANGELOG.md](CHANGELOG.md)
+> **版本 0.1.1**（2026-11-22）· 更新记录见 [CHANGELOG.md](CHANGELOG.md)
+>
+> 0.1.1 重做了图标（线性矢量）与滑动条（细轨道 + 圆 thumb），视觉规格参考本机
+> `AI-Image-Workbench` 项目；功能与 0.1.0 一致。
 
 用**鼠标**驱动 VTube Studio 里的 Live2D 模型，无需面部捕捉；待机动作从 **AIRI** 复刻；前端是**独立的原生桌面窗口**（tkinter），**不使用 Web UI / 浏览器 / HTTP**。全部本地数值计算，不消耗任何后台模型 token。
 
@@ -37,11 +40,14 @@
 其它命令（用任一 Python 均可）：
 
 ```bat
+...\python.exe gui.py --page=idle     :: 启动后直接打开「待机动作」页
 ...\python.exe main.py --headless     :: 无窗口，仅跑引擎（控制台）
 ...\python.exe main.py --list-params  :: 列出 18 个 tracking 参数及 VTS 范围
 ...\python.exe main.py --diag         :: 推 6 秒平滑正弦，肉眼自检模型是否顺滑
 ...\python.exe selftest.py            :: 离线自测（不连 VTS，验证叠加语义与平滑度）
 ```
+
+`--page=` 可选值：`overview` / `follow` / `idle` / `basic` / `log` / `about`。
 
 **架构**：`gui.py` 是唯一前端入口 —— tkinter 主线程画界面，后台线程跑 `main.py` 的 asyncio 引擎，两者共享同一个 `AppState`，设置**实时生效**，无需重启、无需 HTTP / 浏览器 / IPC。
 
