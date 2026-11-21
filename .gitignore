@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+build/
+dist/
+*.egg-info/
+
+# 本机运行产物（配置与 token 实际存于 C:\dsh-work\airi-py\）
+vts_config.json
+vts_token.txt
+*.log
+*.tmp
+_wtest.txt
+_frames/
+_probe*.py
+_capture*.py
+_extract*.py
+_make_motions.py
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store
