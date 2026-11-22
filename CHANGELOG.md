@@ -1,5 +1,53 @@
 # 更新日志
 
+## 0.2.1 (2026-11-22)
+
+**第一批 AIRI 数值移植**（依据 `AIRI_Live2D_组件审计.md` 的评估结论）。
+只搬纯数值算法层，不动渲染/模型层；全部改动可通过 GUI 关闭或回退。
+
+### 1) focus-bias：鼠标跟随由头/身/眼分担
+逐行复刻 `stage-ui-live2d/src/composables/live2d/focus-bias.ts`：
+- `live2DPoseAngleDegrees = {head:30, body:10}` → `body_to_head = 1/3`
+- `defaultLive2DFocusBiasOptions`：`head_gain .55` / `body_gain .15` / `follow_s .12`
+- `applyLive2DFocusBias()`：头与身各转向目标的一部分，**眼睛补足剩余**使视线落在目标上，
+  生成动作继续围绕视线播放（与现有「跟随是叠加层」架构完全吻合）
+- `createLive2DFocusBias()`：**目标消失时保持最后值**，不先甩回中心
+- VTS 无独立眼球参数，眼睛补足量通过 `eye_compensation` 映射到额外头部角度
+- **双路径兼容**：`focus.enabled=False` 完全回到 0.2.0 的分配方式；
+  `build_pose(..., focus_bias=None)` 时旧调用（selftest / 诊断）行为不变
+- GUI：「鼠标跟随 → ⑤ AIRI 焦点偏置」卡片，6 个参数实时可调
+
+### 2) eye-motions：非均匀扫视/动作间隔
+复刻 `stage-ui-live2d/src/utils/eye-motions.ts` 的 `EYE_SACCADE_INT_STEP=400` 与
+累积概率表 `[.075,.11,.125,.14,.125,.05,.04,.03,.02,1]`：
+- 新增 `airi_saccade_interval()` / `random_interval(min,max,mode)`
+- 概率形状保留（**长尾**：最后 10% 区间约 28.5% 概率，均匀仅 10%），
+  区间线性映射到用户配置的 `gesture_min_ms/max_ms`
+- `idle.interval_mode`：`airi`（默认）/ `uniform`；GUI「播放策略 → 随机间隔分布」
+
+### 3) AIRI Emotion → 9 种表情动作
+复刻 `constants/emotions.ts` 的 9 种情绪（happy / sad / angry / think / surprise /
+question / neutral / curious / awkward），用 18 个 VTS tracking 参数做行为级近似：
+`MouthSmile` / `MouthX` / `MouthOpen` / `BrowLeftY` / `BrowRightY` /
+`EyeOpenLeft/Right` / `CheekPuff` / `FaceAngleY` / `FaceAngleZ`。
+动作池 **14 → 23**（14 动作 + 9 表情），全部受 `cubism_fade_weight` 包络。
+
+### 4) 控制策略：按标签批量启停
+对应 `controls/policy.ts`：`ACTION_CATALOG` 新增 `tag`（motion / expression），
+`all_actions(enabled, tag=...)` 按标签批量开关；
+GUI 动作池工具栏新增「启用表情组 / 停用表情组」。
+
+### 验证
+- `selftest.py` 新增第 8 节 18 项：focus 常量、头/身分担与视线闭合、
+  目标保持、AIRI 概率长尾、9 种表情参数与包络、标签齐备、focus 双路径差异。全部通过。
+- 离线极端扫描（4 个屏幕角落 × 300 帧）：所有参数仍在 VTS 范围内，
+  `|FaceAngleY|` 受 18° 安全限幅。
+- GUI 启动正常、零控制台窗口；新增下拉与按钮渲染正常。
+- 注：本次联调时 VTS 未运行（8001 关闭），真实 VTS 注入待开启后复验；
+  引擎已带自动重连（每 2 秒重试）。
+
+> 同时把上一轮调研产物 `AIRI_Live2D_组件审计.md` 纳入版本库。
+
 ## 0.2.0 (2026-11-22)
 
 **全屏游戏 · 加速度跟随**：解决全屏游戏把光标锁在屏幕中心导致鼠标跟随失效的问题。
