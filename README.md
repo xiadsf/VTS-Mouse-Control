@@ -1,9 +1,8 @@
 # VTS 无面捕插件
 
-> **版本 0.1.1**（2026-11-22）· 更新记录见 [CHANGELOG.md](CHANGELOG.md)
+> **版本 0.1.2**（2026-11-22）· 更新记录见 [CHANGELOG.md](CHANGELOG.md)
 >
-> 0.1.1 重做了图标（线性矢量）与滑动条（细轨道 + 圆 thumb），视觉规格参考本机
-> `AI-Image-Workbench` 项目；功能与 0.1.0 一致。
+> 0.1.2 修复 `run.bat` 双击无法启动（bat 编码 / 换行问题）；0.1.1 重做了图标（线性矢量）与滑动条（细轨道 + 圆 thumb），视觉规格参考本机 `AI-Image-Workbench` 项目；功能与 0.1.0 一致。
 
 用**鼠标**驱动 VTube Studio 里的 Live2D 模型，无需面部捕捉；待机动作从 **AIRI** 复刻；前端是**独立的原生桌面窗口**（tkinter），**不使用 Web UI / 浏览器 / HTTP**。全部本地数值计算，不消耗任何后台模型 token。
 
