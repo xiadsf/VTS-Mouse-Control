@@ -1,5 +1,52 @@
 # 更新日志
 
+## 0.2.0 (2026-11-22)
+
+**全屏游戏 · 加速度跟随**：解决全屏游戏把光标锁在屏幕中心导致鼠标跟随失效的问题。
+
+### 问题
+全屏游戏（尤其 FPS）普遍调用 `ClipCursor` 把光标限制到屏幕中心、并每帧
+`SetCursorPos` warp 回去。`GetCursorPos` 与 `WM_MOUSEMOVE` 拿到的都是**绝对坐标**，
+因此恒定不变，位置跟随完全失效。
+
+### 输入采集：Raw Input（相对位移 / 加速度）
+- 实测 `WH_MOUSE_LL` 低级钩子的 `MSLLHOOKSTRUCT.pt` 同样是屏幕绝对坐标，
+  warp 回中后信号被抵消，不能解决问题。
+- 改用 `RegisterRawInputDevices`（`RIDEV_INPUTSINK` + 隐藏窗口消息循环），
+  读取 `RAWMOUSE.lLastX/lLastY` —— 来自 HID 栈，**不受 SetCursorPos 影响**。
+  实测注册成功，且在 `pythonw.exe` 无控制台启动下同样可用。
+- 新增 `RawMouseSource`：后台线程累计 dx/dy，`poll()` 取出清零；
+  `inject()` 供离线自测与诊断。
+
+### 自动切换与检测
+- `detect_fullscreen_window()`：前台窗口覆盖整块屏幕（排除桌面/资源管理器/
+  Tk 窗口）；`detect_cursor_clip()`：`GetClipCursor` 矩形远小于屏幕 → 光标被锁定。
+- `stuck_ms` 作为**确认延迟**：仅在已检测到全屏/锁定后累计，
+  不再单独触发（否则普通桌面鼠标不动会被误判，实测已修复）。
+- `game.mode`：`auto`（推荐）/ `position` 强制位置 / `accel` 强制加速度。
+- `InputRouter` 用 `cubism_ease` 在两种模式间按 `switch_s` 平滑过渡，
+  避免切换瞬间甩头；加速度模式下不因「位置静止」误判淡出跟随层。
+
+### 加速度 → 模型控制
+把 Raw Input 相对位移积分成**虚拟注视偏移**（`vx/vy`），按 `decay_s` 指数衰减回中：
+快速甩动 → 模型朝该方向看，停手 → 缓慢回正；随机动作底盘始终照常播放。
+可调参数：`sensitivity`（0.0035）、`speed_boost`（0.35，快速甩动增益）、
+`decay_s`（0.90）、`max_offset`（1.0）、`switch_s`（0.50）。
+
+### 独立子界面「全屏游戏」
+应要求从「鼠标跟随」页的第 ⑤ 卡片拆成侧栏独立页面（新 `fullscreen` 矢量图标）：
+- 运行状态：当前输入模式 / 权重、检测标志、Raw Input Δ、虚拟注视偏移（0.5s 刷新）
+- ① 切换策略、② 加速度手感、原理说明
+- 总览页同步增加「输入模式」「鼠标加速度 / Raw Input」两项实时数据
+- `--page=game` 可直接打开
+
+### 验证
+- `selftest.py` 新增第 7 节（8 项）：强制加速度/位置、自动模式不误判、
+  检测到光标锁定后切换、光标锁定中心时模型仍被驱动、虚拟偏移衰减回中。全部通过。
+- 真实环境：模拟 `ClipCursor` 80×80 中心锁定 → 检测 True，释放 → False；
+  Raw Input 注册 ok=True；`pythonw.exe` 隐藏启动 60fps、零控制台窗口。
+- 修正：配置里 `game.mode` 曾被误存为 `position`，已恢复默认 `auto`。
+
 ## 0.1.3 (2026-11-22)
 
 无黑框启动 + 待机动作平滑度 + 动作抽搐修复 + Y 轴拉长修复。
