@@ -1,5 +1,90 @@
 # 更新日志
 
+## 0.1.3 (2026-11-22)
+
+无黑框启动 + 待机动作平滑度 + 动作抽搐修复 + Y 轴拉长修复。
+
+### 修复：模型沿 Y 轴偶发拉长（根因是 Param* 越界外插）
+逐参数注入实测发现 VTS 的 tracking→`Param*` 映射会**放大**数值：
+
+| 注入 `FaceAngleY` | 模型 `ParamAngleY`（设计范围 **±30**） |
+|---|---|
+| 20 | 30.0（顶格） |
+| 25 | 37.5（超 25%） |
+| 30 | **45.0（超 50%）** |
+
+即增益 **1.5×**。而插件原先按 VTS tracking 参数范围 ±30 做 clamp；
+鼠标跟随层（含 `eye_lead`）＋ MAGIC 曲线层 ＋ 呼吸 ＋ 随机动作叠加后，
+`FaceAngleY` 偶尔冲到 30 → 模型 `ParamAngleY` 越界 → Live2D 网格外插
+→ 表现为**模型沿 Y 轴莫名拉长**。「偶发性」正来自多图层叠加的峰值时刻。
+另实测 `FaceAngleZ` 增益 1.2×（注入 30 → `ParamAngleZ` 36，同样超出 ±30），
+`FacePositionY=15` 会误触发 `ParamMouthOpenY=0.627`（莫名张嘴）。
+
+修复：新增 `safe` 配置段（默认开启），在姿态合成末尾按**模型设计范围反推**
+做二次限幅，可 GUI 调节（换模型时增益不同）：
+
+| 项 | 默认 | 依据 |
+|---|---|---|
+| `face_angle_y` | 18° | `ParamAngleY` ±30 / 1.5 = 20，取 18 留 10% 余量 |
+| `face_angle_z` | 25° | `ParamAngleZ` ±30 / 1.2 = 25 |
+| `body_angle` | 8° | `ParamBodyAngle*` 设计范围 ±10，留余量 |
+| `face_position_y` | 10 | 超过 10 会联动 `ParamMouthOpenY` |
+
+实测注入修复后的最大 `FaceAngleY=18` → `ParamAngleY=27.00`（安全）；
+旧值 30 → 45.00（越界）。`selftest.py` 第 6 节覆盖极端叠加扫描。
+
+### 启动器（无 cmd 命令行窗口）
+- 之前 `run.bat` 用 `python.exe`（控制台子系统），双击时会一直挂一个黑色
+  cmd 窗口刷屏输出引擎日志。
+- 新增 `run.vbs`：`WScript.Shell.Run` 以窗口模式 `0`（隐藏）启动
+  **`pythonw.exe`**（GUI 子系统，本身不创建控制台），不等待返回。
+- 新增 `VTS Plugin.lnk` 快捷方式，直接指向 `wscript.exe run.vbs`，
+  双击**完全没有任何控制台窗口**。
+- `run.bat` 改为纯桥接：`start "" wscript.exe "%~dp0run.vbs"` 后立即退出，
+  保留兼容入口但不再有常驻黑窗口。
+- `pythonw.exe` 下 `sys.stdout/stderr` 可能为 `None`，已在 `main.py` 补空写入器，
+  避免 pyvts 等第三方库内部 `print` 抛异常；引擎日志同时落盘到
+  `C:\dsh-work\airi-py\vts_engine.log`，GUI「运行日志」页仍可实时查看。
+
+### 新增：待机动作平滑度
+- 配置项 `idle.action_fade_ms`，默认 **600ms**（较大值），范围 0–3000ms，
+  在「待机动作 → 播放策略」卡片顶部以滑块实时调节。
+- 「播放策略」卡片移到动作池上方，新滑块默认可见；交叉淡化输入框换行避免裁切。
+
+### 修复：待机动作进入/结束抽搐（参考 AIRI 的 Cubism 实现）
+从 AIRI 包内 `cubism4.es-BXVaNLXG.js` 提取权威实现：
+
+```js
+// ACubismMotion.updateParameters
+fadeIn  = CubismMath.getEasingSine((t - tFadeInStart) / _fadeInSeconds)
+fadeOut = CubismMath.getEasingSine((tEnd - t) / _fadeOutSeconds)
+fadeWeight = weight * fadeIn * fadeOut
+
+// CubismMath.getEasingSine(x) = 0.5 - 0.5 * cos(pi * x)
+```
+
+旧实现的 4 个抽搐来源：
+1. `airi-idle-calm` / `airi-speaking-excited` 两个 MAGIC 曲线片段**完全没有包络**，
+   随机起点使进入瞬间姿态直接跳到任意值；
+2. 动作结束时 `self.active = None` **硬切**，没有淡出；
+3. `smooth_env(t) = sin(pi*t)^0.85` 在 t=0 处导数极大；
+4. 旧动作交叉淡化用**线性** `w = left/total`，端点导数不为 0。
+
+修复方式：
+- 新增 `cubism_ease()` 与 `cubism_fade_weight()`，逐行复刻上述公式；
+  **淡出在结束前 `action_fade_ms` 就开始**，动作结束时权重已为 0，不再硬切。
+- `gesture_pose()` 改为只输出动作**形态**（波形 / 表情常量），
+  起止包络统一由 `IdleEngine` 施加 `fadeWeight`，避免双重衰减。
+- 交叉淡化改用 `cubism_ease(left/total)`，端点导数为 0。
+- `blink_env()` 的闭眼/睁眼段也改用 easeSine，消除折角。
+
+### 验证
+- `selftest.py` 新增第 5 节（10 项，动作淡入淡出）与第 6 节（7 项，安全限幅）：
+  进出权重为 0、easeSine 斜率上界、端点导数≈0、14 个动作进入均从 0 起、
+  平滑度可调、淡出提前开始、极端叠加后各参数不越界。全部通过。
+- 真实 VTS 实测：注入修复后最大 `FaceAngleY=18` → `ParamAngleY=27.00`（≤30）。
+- 实测 `wscript run.vbs` / `VTS Plugin.lnk`：GUI 窗口出现，无 cmd/conhost 控制台窗口，60fps 正常。
+
 ## 0.1.2 (2026-11-22)
 
 启动修复补丁。引擎与界面代码未改动。

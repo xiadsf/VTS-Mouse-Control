@@ -8,9 +8,11 @@ build/
 dist/
 *.egg-info/
 
-# 本机运行产物（配置与 token 实际存于 C:\dsh-work\airi-py\）
+# 本机运行产物（配置 / token / 日志实际存于 C:\dsh-work\airi-py\）
 vts_config.json
 vts_token.txt
+vts_engine.log
+vts_launcher.log
 *.log
 *.tmp
 _wtest.txt

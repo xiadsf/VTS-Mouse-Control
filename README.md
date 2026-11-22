@@ -1,8 +1,10 @@
 # VTS 无面捕插件
 
-> **版本 0.1.2**（2026-11-22）· 更新记录见 [CHANGELOG.md](CHANGELOG.md)
+> **版本 0.1.3**（2026-11-22）· 更新记录见 [CHANGELOG.md](CHANGELOG.md)
 >
-> 0.1.2 修复 `run.bat` 双击无法启动（bat 编码 / 换行问题）；0.1.1 重做了图标（线性矢量）与滑动条（细轨道 + 圆 thumb），视觉规格参考本机 `AI-Image-Workbench` 项目；功能与 0.1.0 一致。
+> 0.1.3 支持**无黑框启动**（`VTS Plugin.lnk` / `run.vbs`）、新增待机动作平滑度、
+> 按 AIRI 的 Cubism `fadeWeight` 修复动作进出抽搐，并修复**模型沿 Y 轴偶发拉长**；
+> 0.1.1 重做图标与滑动条，视觉规格参考本机 `AI-Image-Workbench` 项目；功能与 0.1.0 一致。
 
 用**鼠标**驱动 VTube Studio 里的 Live2D 模型，无需面部捕捉；待机动作从 **AIRI** 复刻；前端是**独立的原生桌面窗口**（tkinter），**不使用 Web UI / 浏览器 / HTTP**。全部本地数值计算，不消耗任何后台模型 token。
 
@@ -30,11 +32,23 @@
 
 ## 二、运行
 
-双击 [run.bat](run.bat)，或：
+**推荐：双击 `VTS Plugin.lnk`**（或 `run.vbs`）—— 以 `pythonw.exe` 隐藏启动，
+**完全没有 cmd / conhost 黑色命令行窗口**。
+
+| 入口 | 效果 |
+|---|---|
+| `VTS Plugin.lnk` / `run.vbs` | ✅ 无黑框，推荐 |
+| `run.bat` | 兼容入口；`start` 后立即退出，无常驻黑窗口 |
+| `python.exe gui.py` | 调试用，会挂一个控制台刷屏日志 |
 
 ```bat
+:: 调试 / 手动启动
 "C:\Users\xiadsf\AppData\Local\Programs\Python\Python314\python.exe" -B "D:\vts_无面捕插件\gui.py"
 ```
+
+> 无黑框启动时引擎日志不显示在控制台，改为落盘到
+> `C:\dsh-work\airi-py\vts_engine.log`；GUI 内「运行日志」页仍可实时查看全部输出。
+> 启动器里的 Python 路径写在 `run.vbs` 顶部 `PYW`，换机器时改这一行即可。
 
 其它命令（用任一 Python 均可）：
 
@@ -70,12 +84,28 @@
 - **④ 手感**：灵敏度、输出强度、平滑系数、头/眼跟随比（AIRI 0.57）、眼球引导、身体联动、静止回落时间
 
 ### 次级页面 2 · 待机动作
-14 个 AIRI 复刻动作的开关 / 权重 / 时长 / **试播**，播放策略（加权 / 等权 / 顺序、间隔、交叉淡化），MAGIC 曲线档位与强度 / 速度。
+14 个 AIRI 复刻动作的开关 / 权重 / 时长 / **试播**；播放策略（**待机动作平滑度**、
+加权 / 等权 / 顺序、动作间隔、交叉淡化）；MAGIC 曲线档位与强度 / 速度。
+
+**待机动作平滑度**（`idle.action_fade_ms`，默认 **600ms**）控制每个动作淡入淡出的
+时长，数值越大越柔和。实现逐行复刻 AIRI 内 Cubism 的 `ACubismMotion`：
+`fadeWeight = fadeIn × fadeOut`，两者都是 `CubismMath.getEasingSine(x) = 0.5 − 0.5cos(πx)`；
+淡出在动作结束前就启动，因此动作结束时权重已归零，不会硬切抽搐。
+详见 [CHANGELOG.md](CHANGELOG.md) 的 0.1.3 节。
 
 动作来源：`use-live2d-motion-magic` 的 MAGIC 数据集、`gaze.ts`（400–2200ms、±0.4、`exp(-10·dt)`）、Cubism `EyeBlink` / `CubismBreath`、AIRI 头骨限制常量（`HEAD_YAW_LIMIT .2` / `HEAD_PITCH_LIMIT .12`）。
 
 ### 基础设置 / 运行日志 / 关于
-VTS 主机端口、帧率、启动行为、AIRI 微动作底层参数、注入参数表（只读）、实时日志。
+VTS 主机端口、帧率、启动行为、AIRI 微动作底层参数、**模型安全限幅**、
+注入参数表（只读）、实时日志。
+
+**模型安全限幅**（`safe` 段，默认开启）用于防止模型沿 Y 轴被拉长：
+VTS 会把 tracking 参数放大后映射到模型 `Param*`（本机实测
+`FaceAngleY ×1.5 → ParamAngleY`，而 `ParamAngleY` 设计范围仅 ±30）。
+原先按 VTS 参数上限 ±30 clamp，多层叠加冲到 30 时模型参数会到 45，
+Live2D 网格外插 → 拉长。现按模型设计范围反推二次限幅：
+`face_angle_y=18` / `face_angle_z=25` / `body_angle=8` / `face_position_y=10`。
+**换模型后如仍出现拉长或莫名张嘴，把这几项调小即可**（不同模型增益不同）。
 
 ---
 
@@ -131,7 +161,8 @@ VTS 主机端口、帧率、启动行为、AIRI 微动作底层参数、注入�
 | [gui.py](gui.py) | **独立原生桌面界面**（tkinter），唯一前端入口 |
 | [main.py](main.py) | 引擎 + CLI（`--headless` / `--list-params` / `--diag`） |
 | [airi_motions.json](airi_motions.json) | 从 AIRI 包提取的 MAGIC 关键帧（184 KB / 2505 帧 / 20Hz 重采样） |
-| [run.bat](run.bat) / [selftest.py](selftest.py) | 启动器 / 离线自测 |
+| [run.vbs](run.vbs) / `VTS Plugin.lnk` | **无黑框启动器**（推荐） |
+| [run.bat](run.bat) / [selftest.py](selftest.py) | 兼容启动入口 / 离线自测 |
 | `vts_config.json` | GUI 保存的设置（实时生效） |
 | `vts_token.txt` | VTS 授权 token，删掉即下次重新弹授权 |
 
@@ -148,6 +179,9 @@ VTS 主机端口、帧率、启动行为、AIRI 微动作底层参数、注入�
 - **鼠标移动时模型完全不动**：检查「跟随叠加层强度」是否为 0、或「模型跟随上下限」是否设成了同一个值。
 - **转头幅度太大 / 太小**：调 X/Y 上下限或输出强度。
 - **待机动作太频繁 / 太安静**：调「播放策略」的动作间隔，或关掉不想要的动作。
+- **模型偶发沿 Y 轴拉长 / 莫名张嘴**：`FaceAngleY` 等参数叠加后超出模型 `Param*` 设计范围。
+  「基础设置 → 模型安全限幅」把「Y 轴角度上限」调小（默认 18°）即可；换模型后增益不同需重新标定。
+- **双击出现黑色 cmd 窗口**：请改用 `VTS Plugin.lnk` 或 `run.vbs` 启动（见「二、运行」）。
 - **设置界面里内容被裁**：已设置 DPI 感知并按物理像素布局；仍不够时可最大化窗口或使用窗口底部横向滚动条。
 
 ---
