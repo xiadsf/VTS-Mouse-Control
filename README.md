@@ -1,14 +1,13 @@
 # VTS 无面捕插件
 
-> **版本 0.2.1**（2026-11-22）· 更新记录见 [CHANGELOG.md](CHANGELOG.md)
+> **版本 0.2.2**（2026-11-22）· 更新记录见 [CHANGELOG.md](CHANGELOG.md)
 >
-> 0.2.1 完成**第一批 AIRI 数值移植**：focus-bias 头/身/眼分担、eye-motions 非均匀
-> 扫视间隔、9 种 AIRI 情绪表情动作、按标签批量启停；详见
+> 0.2.2 完成**第二批 AIRI 数值移植**：弹簧跟随、4 种节拍风格、
+> MAGIC 离线 VAR 扩样（6 条新曲线）。0.2.1 完成第一批：focus-bias 头/身/眼分担、
+> eye-motions 非均匀间隔、9 种 AIRI 情绪表情、按标签批量启停；详见
 > [AIRI_Live2D_组件审计.md](AIRI_Live2D_组件审计.md)。
-> 0.2.0 新增**全屏游戏 · 加速度跟随**：全屏游戏把光标锁在屏幕中心时，
-> 自动从「鼠标绝对位置」切换为「Raw Input 相对位移（加速度）」驱动模型，
-> 并提供独立子界面「全屏游戏」。0.1.3 支持无黑框启动、待机动作平滑度，
-> 修复动作抽搐与模型沿 Y 轴拉长；0.1.1 重做图标与滑动条，
+> 0.2.0 新增**全屏游戏 · 加速度跟随**（Raw Input 相对位移）；0.1.3 支持无黑框启动、
+> 待机动作平滑度并修复抽搐与 Y 轴拉长；0.1.1 重做图标与滑动条，
 > 视觉规格参考本机 `AI-Image-Workbench` 项目。
 
 用**鼠标**驱动 VTube Studio 里的 Live2D 模型，无需面部捕捉；待机动作从 **AIRI** 复刻；前端是**独立的原生桌面窗口**（tkinter），**不使用 Web UI / 浏览器 / HTTP**。全部本地数值计算，不消耗任何后台模型 token。
@@ -22,6 +21,7 @@
 | **头/身/眼分担**（0.2.1） | 复刻 AIRI `focus-bias.ts`：头部转 55%、身体 15%、眼睛补足剩余使视线落在目标上；`focus.enabled=False` 可回到旧分配 |
 | **进出平滑度可调** | `follow_weight` 用可配置的时长淡入 / 淡出（再经 smoothstep），默认 **进入 0.85s / 退出 1.40s**（较大值，过渡明显柔和）；总览页实时显示当前权重 |
 | **全屏游戏自动切换**（0.2.0） | 全屏游戏把光标锁在屏幕中心 → 绝对坐标失效 → 自动切换为 **Raw Input 相对位移（加速度）** 驱动；退出游戏平滑切回位置模式。侧栏有独立「全屏游戏」子界面，详见 [第三节](#三gui-页面参考ai-图片工作台--基础设置版式) |
+| **弹簧 / 节拍 / VAR 扩样**（0.2.2） | 可选二阶弹簧跟随（AIRI `motion-control-spring`）、4 种节拍风格（`beat-sync`，按 BPM 定时脉冲）、VAR(2) 残差重采样离线生成 6 条新 MAGIC 曲线；三项默认关闭或保持原行为 |
 
 > ⚠️ **VTS API 限制（实测）**：插件不能直接写 Live2D `Param*`（会返回 `errorID 453`），只能注入 VTS 内置 tracking 参数，由模型自带映射表转成 `Param*`。本插件注入 18 个实测可用参数。
 
@@ -91,11 +91,16 @@
 - **④ 手感**：灵敏度、输出强度、平滑系数、头/眼跟随比（AIRI 0.57）、眼球引导、身体联动、静止回落时间
 - **⑤ AIRI 焦点偏置**（0.2.1）：`focus.enabled` 开关与 `head_gain .55` / `body_gain .15` /
   `body_to_head 1/3` / `follow_s .12` / `eye_compensation` 调节；关闭即回到 0.2.0 分配
+- **⑥ AIRI 弹簧跟随**（0.2.2）：`spring.enabled` 开关 + `follow`（刚度）/ `inertia`（惯性）。
+  `k=30+follow×190`、`m=.75+inertia×2.25`、`c=2(1−.75×inertia)√(km)`，子步 ≤1/120s；
+  关闭即回到指数平滑
 
 ### 次级页面 2 · 待机动作
-**23 个**动作（14 个 AIRI 复刻动作 + 9 个 AIRI 情绪表情）的开关 / 权重 / 时长 / **试播**；
-播放策略（待机动作平滑度、加权 / 等权 / 顺序、**随机间隔分布**、动作间隔、交叉淡化）；
-MAGIC 曲线档位与强度 / 速度。工具栏可按标签批量启停「表情组」。
+**24 个**动作（14 个 AIRI 复刻动作 + 9 个 AIRI 情绪表情 + 1 个 MAGIC VAR 片段）的
+开关 / 权重 / 时长 / **试播**；播放策略（待机动作平滑度、加权 / 等权 / 顺序、
+**随机间隔分布**、动作间隔、交叉淡化）；MAGIC 曲线 8 档与强度 / 速度；
+**AIRI 节拍同步**（4 种风格 / BPM / 强度 / 自动切换，默认关闭）。
+工具栏可按标签批量启停「表情组」。
 
 **随机间隔分布**（`idle.interval_mode`，默认 `airi`）复刻
 `stage-ui-live2d/src/utils/eye-motions.ts` 的累积概率表：间隔呈长尾分布
@@ -191,6 +196,8 @@ Live2D 网格外插 → 拉长。现按模型设计范围反推二次限幅：
 | [gui.py](gui.py) | **独立原生桌面界面**（tkinter），唯一前端入口 |
 | [main.py](main.py) | 引擎 + CLI（`--headless` / `--list-params` / `--diag`） |
 | [airi_motions.json](airi_motions.json) | 从 AIRI 包提取的 MAGIC 关键帧（184 KB / 2505 帧 / 20Hz 重采样） |
+| [airi_motions_var.json](airi_motions_var.json) | 0.2.2 用 VAR(2)+残差重采样离线生成的 6 条新曲线（196 KB） |
+| [magic_gen.py](magic_gen.py) | VAR 扩样生成脚本（需 numpy，仅生成阶段用；纯 JSON 输出便于重定向落盘） |
 | [run.vbs](run.vbs) / `VTS Plugin.lnk` | **无黑框启动器**（推荐） |
 | [run.bat](run.bat) / [selftest.py](selftest.py) | 兼容启动入口 / 离线自测 |
 | `vts_config.json` | GUI 保存的设置（实时生效） |

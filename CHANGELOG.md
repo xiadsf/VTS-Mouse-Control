@@ -1,5 +1,49 @@
 # 更新日志
 
+## 0.2.2 (2026-11-22)
+
+**第二批 AIRI 数值移植**：弹簧跟随、节拍风格、MAGIC 离线扩样。
+三项默认均**关闭或保持原行为**，不影响 0.2.1 观感。
+
+### 1) 弹簧跟随（`motion-control-spring.ts`）
+- 新增 `SpringFollower`：逐行复刻 AIRI 的二阶弹簧
+  `k = 30 + follow×190`、`m = .75 + inertia×2.25`、
+  `c = 2(1 − .75×inertia)√(km)`，半隐式欧拉，子步 ≤ 1/120s
+- `GazeController` 内部按 `spring.enabled` 双路径：关闭 = 原指数平滑，
+  开启 = 眼/头各两轴独立弹簧（头部刚度 ×0.55，对应 AIRI 的较慢头部）
+- `inertia` 越大越欠阻尼、允许过冲（自测：低 1.000 / 高 1.441）
+- GUI「鼠标跟随 → ⑥ AIRI 弹簧跟随」：开关 + `follow` / `inertia` 两个滑块
+
+### 2) 节拍风格（`beat-sync.ts`）
+- 新增 `BeatSync` 与 `BEAT_STYLES` 4 种风格：
+  `punchy-v`（topYaw10/topRoll8/dip4）、`balanced-v`（6/0/6）、
+  `swing-lr`（8/0/6 + swingLift8）、`sway-sine`（10/0/0 + swingLift10）
+- 复刻 `scheduleBeat` / `updateTargets` / `easeOutCubic` / `releaseDelayMs=1800`；
+  左右交替 V 字、swing/sway 的 Z 轴处理、按 BPM 自动切风格（<120 swing-lr，
+  <180 balanced-v，否则 punchy-v）
+- **无音频输入**：按 `bpm` 生成定时脉冲触发（AIRI 由音频节拍驱动），
+  interval clamp [220, 2000]ms，输出叠加到 `FaceAngleY` / `FaceAngleZ`
+- GUI「待机动作 → AIRI 节拍同步」：开关、风格、BPM、强度、自动切换
+
+### 3) MAGIC 离线扩样（VAR/AR）
+- 新增 `magic_gen.py`：以 AIRI 原始两条 MAGIC 数据集为训练序列，
+  逐通道标准化后拟合带岭正则的 **VAR(2)**（`gram += ridge·N`，与 AIRI 一致），
+  从真实残差 bootstrap 重采样迭代生成，反标准化、按字段语义裁剪、3 帧平滑
+- 生成 6 条新曲线（`var-calm-01..03` / `var-excited-01..03`，各 400 帧 / 20s）
+  → `airi_motions_var.json`（196 KB）；`MotionBank` 启动时自动合并加载
+  （共 8 条曲线），运行时零额外依赖（numpy 仅生成阶段用）
+- 新增动作 `airi-var-clip`（动作池 24 个）：从 `profile_pool` 随机挑一条 VAR 曲线播放；
+  `idle.profile` 下拉扩展为 8 档；`_start` 支持动态 profile
+- 生成脚本纯 JSON 走 stdout，由 PowerShell 重定向落盘（绕开 D 盘低完整性只读）
+
+### 验证
+- `selftest.py` 新增第 9 节 20 项：弹簧收敛/过冲/双路径、4 种节拍风格有限性、
+  节拍回落与零输出、VAR 数据加载/采样/字段一致/幅度/随机选档。全部通过。
+- 极端扫描 4 种组合（baseline / spring / beat / both）× 4 角落 × 300 帧：
+  `max|FaceAngleY| = 18.00`（安全限幅内），**0 越界、0 NaN**。
+- GUI 启动正常、零控制台窗口；8 条曲线全部载入日志可见。
+- 注：联调时 VTS 未运行（8001 关闭），真实注入待开启后复验；引擎带自动重连。
+
 ## 0.2.1 (2026-11-22)
 
 **第一批 AIRI 数值移植**（依据 `AIRI_Live2D_组件审计.md` 的评估结论）。
