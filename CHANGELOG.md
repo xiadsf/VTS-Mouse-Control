@@ -1,5 +1,38 @@
 # 更新日志
 
+## 0.3.4 (2026-11-24)
+
+**R8：未用通道（FacePositionZ / TongueOut）与安全限幅标定。**
+
+### 问题
+`PARAM_ORDER` 有 18 个参数，但 `FacePositionZ` 与 `TongueOut` **从未被写入**；
+`safe.*` 的四个阈值（Y 18° / Z 25° / 身体 8° / FacePositionY 10°）是本机实测硬编码，
+换模型后「Y 轴拉长 / 莫名张嘴」可能就不在同一个数值上。
+
+### 改动
+- `follow.position_z_amp`（默认 **0** = 不启用，范围 0–5）：按「视线偏离中心的距离」
+  给一点前后透视（越往边上看 = 越靠近），对应 AIRI view-control 的 scale 语义
+- 新增动作 **「俏皮吐舌」**（`airi-tongue`，face 层，权重 0.2），写 `TongueOut`；
+  通过 `default_enabled: False` **默认关闭**（不是所有模型都绑了这个参数）。
+  `default_actions_cfg()` 现在尊重该字段，动作池 24 → **25**（动作 15 → 16）
+- 新增 **`--calibrate`**：逐轴（Y / Z / 身体 / FacePositionY）把正弦推到当前阈值（每轴 2.4s），
+  让用户看着模型确认后输入新值；**无改动则不写配置**，有改动则先写
+  `vts_config.backup-<时间戳>.json` 再 `STATE.replace()` 写回
+- GUI「基础设置」新增「安全限幅标定」卡片：按钮以**独立控制台**启动向导
+  （需要交互输入，不能塞进 tkinter 主线程），并提示先「暂停注入」避免双注入
+
+### 验证
+- 真机（VTS 8001）跑 `--calibrate`：4 轴各推 2.4s 正弦，模型被正常驱动；
+  全部回车 → 输出「没有改动，未写入配置」，**配置文件 MD5 不变**
+- 输入 `16` 走写回路径：生成 `vts_config.backup-20261124-182231.json`、
+  `safe.face_angle_y` 变为 16、脚本内复制备份还原后 **MD5 与原始一致**
+  （测试产物已删除）
+- `selftest.py` 新增第 17 节 10 项断言：默认值、夹取、吐舌默认关闭/其它仍开启、
+  `amp=0` 时 `FacePositionZ` 恒为 0、`amp=2` 时被写入且不越界、
+  `TongueOut` 输出、`calibrate` 是协程、4 个轴与参数对应
+
+`python selftest.py`：**17 节 166 项全 OK / 0 FAIL**。
+
 ## 0.3.3 (2026-11-24)
 
 **R7：输入中心语义与死区。**
