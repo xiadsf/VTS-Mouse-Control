@@ -1,5 +1,56 @@
 # 更新日志
 
+## 0.3.0 (2026-11-24)
+
+**R2：模型自带表情 / 热键通道 —— 情绪不再只能靠 18 个参数硬凑。**
+
+### 阶段 A：先探测，再实现
+新增 `--probe-vts`（只读），把当前模型 / 热键 / 表达式打成 JSON。
+实测结果（xiunvshaonv）：
+
+```json
+"model":     { "modelName": "xiunvshaonv", "numberOfLive2DParameters": 139 },
+"hotkeys":   { "availableHotkeys": [
+    { "name": "可怜1", "type": "ToggleExpression",
+      "file": "可怜眼 开关.exp3.json", "hotkeyID": "e5442f214a814981bac7c4faccf0f52d" } ] },   // 20 项，19 Toggle + 1 RemoveAll
+"expressions": { "expressions": [
+    { "name": "可怜眼 开关", "file": "可怜眼 开关.exp3.json", "active": false,
+      "parameters": [ { "name": "Param6", "value": 1.0 } ] } ] }                                 // 22 项
+```
+
+**字段名以实测为准**：VTS 的 JSON 用 camelCase（`expressionFile`），
+而 Rust crate 文档写的是 snake_case —— 两者不一致时必须实测。
+
+### 改动
+- `VTSClient` 新增 `list_hotkeys` / `list_expressions` / `trigger_hotkey` /
+  `set_expression` / `apply_emotion`（含热键名→ID 缓存）
+- 新增配置 `emotion.channel`（`params` 默认 / `expression` / `hotkey`）、
+  `emotion.release_on_end`（默认 True）、`emotion.expression_map`（9 个情绪 id → 文件名 / 热键名）
+- `IdleEngine` 新增情绪事件队列（引擎线程同步执行，不能 await，由 `engine_loop` 取走发送）；
+  `gesture_pose(..., native=True)` 对情绪动作返回空 → 原生通道下不再写嘴 / 眉参数
+- **逐动作判定**：映射表里没配的情绪仍走参数近似（整体关闭会让未映射的情绪变成空动作）
+- **失败回落**：一次 `errorID` / 异常后置 `emotion_native_ok = False`，后续情绪改走参数近似并写日志
+- GUI「待机动作」页新增「表情通道」卡片：通道选择、释放开关、「从 VTS 读取」按钮、9 行映射下拉
+
+### 修掉的 bug（端到端才暴露）
+1. **并发 recv**：后台 drain 正在 `async-for` 时调 `request()`（内部也是 recv）会抛
+   `ConcurrencyError: cannot call recv while another coroutine is already running recv`。
+   修复：`request()` 先暂停 drain、拿到回包后恢复（实测恢复后 60fps 收发正常）。
+2. **退出泄漏**：引擎停止时正在播放的表情会永久留在模型上。
+   修复：`engine_loop` 的 `finally` 里先释放 `active_emotion` 再关闭连接。
+
+### 验证
+- 真机（VTS 8001，xiunvshaonv）：`apply_emotion` 激活 → 查询 `active` 出现该文件 →
+  关闭 → 从 `active` 消失；热键切换同样正确
+- 真机端到端（临时配置，不动用户配置）：引擎跑 7 秒，
+  日志出现成对的 `触发原生表情 / 释放原生表情`，60fps 稳定；
+  停止后查询 VTS，`可怜眼 开关.exp3.json` 已不在激活列表
+- `selftest.py` 新增第 13 节 17 项断言（默认通道、白名单、映射清洗、9 个情绪、
+  native 只影响情绪、事件队列顺序、未映射回落、`release_on_end=False`、
+  真实发出的字段名、热键名解析、缺失映射不发请求）
+
+`python selftest.py`：**13 节 131 项全 OK / 0 FAIL**。
+
 ## 0.2.11 (2026-11-24)
 
 **R9-2：`--scope` 分层可视化。**

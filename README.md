@@ -1,7 +1,10 @@
 # VTS 无面捕插件
 
-> **版本 0.2.11**（2026-11-24）· 更新记录见 [CHANGELOG.md](CHANGELOG.md)
+> **版本 0.3.0**（2026-11-24）· 更新记录见 [CHANGELOG.md](CHANGELOG.md)
 >
+> 0.3.0 **模型自带表情 / 热键通道**（R2）：情绪不再只能用 18 个 tracking 参数硬凑，
+> 可直接触发模型作者的 `.exp3.json`（`ExpressionActivationRequest`）或热键；
+> 默认仍是「参数近似」，切换后在动作结束时自动释放。
 > 0.2.11 新增 `--scope` **分层可视化**：不连 VTS，打印 curve / gesture / breath /
 > blink / beat / follow 各层对头部角的瞬时贡献，用于判断「是谁在动」。
 > 0.2.10 **加速度模式停手后能真正淡出**（R6）：新增 `game.input_intent_release`，
@@ -140,6 +143,24 @@
 详见 [CHANGELOG.md](CHANGELOG.md) 的 0.1.3 节。
 
 动作来源：`use-live2d-motion-magic` 的 MAGIC 数据集、`gaze.ts`（400–2200ms、±0.4、`exp(-10·dt)`）、Cubism `EyeBlink` / `CubismBreath`、AIRI 头骨限制常量（`HEAD_YAW_LIMIT .2` / `HEAD_PITCH_LIMIT .12`）。
+
+### 表情通道（0.3.0）
+
+VTS 除了注入 tracking 参数，还允许插件触发**模型自带**的热键与 `.exp3.json` 表情。
+0.3.0 起「待机动作」页有「表情通道」卡片：
+
+| 通道 | 行为 |
+|---|---|
+| 参数近似（默认） | 与 0.2.9 完全一致：用 `MouthSmile` / `Brow*` / `EyeOpen*` 表达 9 种情绪 |
+| 模型自带表情 | 触发 `ExpressionActivationRequest`（`data.active` + `data.expressionFile`），动作结束时发 `active=false` |
+| 模型热键 | 触发 `HotkeyTriggerRequest`（`ToggleExpression` 语义，再次触发即关闭） |
+
+先点「从 VTS 读取表情 / 热键」，再把 9 个情绪映射到具体条目；**没映射的情绪自动回落到
+参数近似**，所以可以只映射一两个试试。原生通道播放时该情绪不再写嘴 / 眉参数（避免写两遍）。
+请求失败（模型没这个表情、返回 `errorID`）会自动整体回落到参数近似并写日志。
+
+实测（xiunvshaonv，22 个表达式 / 20 个热键）：激活与关闭均 `errorID=None`，
+热键切换语义正确。**停止引擎时会把正在播放的表情释放掉**，不会留在模型上。
 
 ### 次级页面 3 · 全屏游戏（0.2.0）
 
