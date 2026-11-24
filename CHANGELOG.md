@@ -1,5 +1,31 @@
 # 更新日志
 
+## 0.3.5 (2026-11-24)
+
+**R9 剩余工程项：配置版本缓存 + 错误路径可观测。**
+
+### 问题
+1. `engine_loop` 每帧 `STATE.snapshot()` → `copy.deepcopy` 整棵配置树（含 25 个动作条目），
+   60fps 下每秒 60 次，纯属浪费。
+2. `CurrentModelRequest` 失败是静默 `except: pass`；模型名 / 参数数 / 热键数
+   只有命令行能看到，「换模型后行为不对」时无从下手。
+
+### 改动
+- `AppState` 新增 `revision`：`save()` / `replace()` / `reset()` 各递增一次；
+  GUI 的 `set_cfg()` 也立刻递增（不等 300ms 落盘，保证改设置**下一帧**生效）
+- `engine_loop` 缓存快照：只有 `STATE.revision` 变化时才重新 `snapshot()`，
+  其余帧复用同一个 dict
+- 连接时记录 `model` / `model_id` / `model_params`（`numberOfLive2DParameters`）；
+  `CurrentModelRequest` 失败改为写日志而不是静默
+- 探测（「从 VTS 读取」）时记录 `model_hotkeys` / `model_expressions`
+- 「关于」页新增「当前模型」卡片：模型名、参数数、热键数、表情数（0.3.5 · R9）
+
+### 验证
+- 真机端到端（临时配置）：引擎跑 2 秒，114 帧**复用同一个 cfg 对象**；
+  模拟 GUI 改配置并递增 revision 后，0.6 秒内出现**新对象**，仍 60fps
+- `python selftest.py`：**17 节 166 项全 OK / 0 FAIL**（T8 没有新增节；
+  T1 / T5 已按上一份文档 R9-3 把「停手淡出」「同时动作数 ≤2」正式纳入第 12 / 15 节）
+
 ## 0.3.4 (2026-11-24)
 
 **R8：未用通道（FacePositionZ / TongueOut）与安全限幅标定。**
