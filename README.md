@@ -1,7 +1,9 @@
 # VTS 无面捕插件
 
-> **版本 0.3.2**（2026-11-24）· 更新记录见 [CHANGELOG.md](CHANGELOG.md)
+> **版本 0.3.3**（2026-11-24）· 更新记录见 [CHANGELOG.md](CHANGELOG.md)
 >
+> 0.3.3 统一两种跟随模式的**原点**（`follow.center_mode`：屏幕中心 / 切入游戏时的位置 / 手动）
+> 并新增中心**死区**，位置 ↔ 加速度切换不再「先飘一下」。
 > 0.3.2 动作池**分层互斥**（`layer`：curve / body / face / blink / emotion）
 > 并把交叉淡化数量上限设为 `idle.max_fading`（默认 1），短动作不再堆叠糊成一团。
 > 0.3.1 常驻曲线支持**分段随机**（`idle.curve_loop_mode=segment`）：
