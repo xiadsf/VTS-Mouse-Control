@@ -1,5 +1,32 @@
 # 更新日志
 
+## 0.2.11 (2026-11-24)
+
+**R9-2：`--scope` 分层可视化。**
+
+### 问题
+R1（让权）与 R3（锁定）之后，头部角是 6 个图层合成出来的结果，
+只盯着模型看无法判断「是谁在动」，调参只能靠猜。
+
+### 改动
+- `IdleEngine` 新增 `self.last_layers`（`curve` / `gesture` / `breath` / `blink`），
+  **不改 `update()` 的返回签名**（`selftest.py` 里有大量 `ie.update(...)[0]`）
+- 统计口径：每层当帧头部角（`FaceAngleX/Y/Z`）的**绝对值峰值**，且按 R1 让权系数缩放
+  —— 也就是「实际生效」的贡献，而不是「意图」贡献。`blink` 统计眼开合量
+- `build_pose` 的 `info` 新增 `layers`（含 `beat` 与 `follow`）；
+  `follow` = `max(|head_x|, |head_y|) × fw`，即跟随层真正写进姿态的量
+- 新增 CLI：`--scope`（默认 20 秒，`--scope-secs` 可调），**不连 VTS 也能跑**，
+  走与 `build_pose` 完全相同的合成路径，每 100ms 打一行定宽数值
+- 输出走 `print` 而不是 `STATE.log`，避免刷爆日志
+
+### 验证
+- `python main.py --scope --scope-secs 12` 正常输出 6 列数值；
+  静止时 `curve` 约 6.66°、`follow` 为 0
+- 关闭 `focus.enabled` 后 `follow` 层满幅精确等于 **12.60°**（30 × 0.70 × 0.60），
+  与交接文档 §4 的实配口径一致
+- 跟随时 `curve` 降到静止时的 54%（= `curve_while_follow 0.85` × 让权 `0.64`），
+  与 R1 的相乘语义一致；`--diag` 行为未变
+
 ## 0.2.10 (2026-11-24)
 
 **R6：加速度模式 `moving` 解耦 —— 停手后跟随能真正淡出。**

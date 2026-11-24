@@ -1,7 +1,9 @@
 # VTS 无面捕插件
 
-> **版本 0.2.10**（2026-11-24）· 更新记录见 [CHANGELOG.md](CHANGELOG.md)
+> **版本 0.2.11**（2026-11-24）· 更新记录见 [CHANGELOG.md](CHANGELOG.md)
 >
+> 0.2.11 新增 `--scope` **分层可视化**：不连 VTS，打印 curve / gesture / breath /
+> blink / beat / follow 各层对头部角的瞬时贡献，用于判断「是谁在动」。
 > 0.2.10 **加速度模式停手后能真正淡出**（R6）：新增 `game.input_intent_release`，
 > 用 Raw Input 位移累计判断「是否在操作」，不再恒视为在跟随；默认关闭 = 0.2.9 行为。
 > 0.2.9 补上 AIRI 的「装配图」而不是再加零件：**跟随优先的合成仲裁**（R1）+
