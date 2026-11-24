@@ -1,7 +1,9 @@
 # VTS 无面捕插件
 
-> **版本 0.3.0**（2026-11-24）· 更新记录见 [CHANGELOG.md](CHANGELOG.md)
+> **版本 0.3.1**（2026-11-24）· 更新记录见 [CHANGELOG.md](CHANGELOG.md)
 >
+> 0.3.1 常驻曲线支持**分段随机**（`idle.curve_loop_mode=segment`）：
+> 每次随机播 8–20 秒、段间交叉淡化，不再每 64.5 秒一模一样地循环一次。
 > 0.3.0 **模型自带表情 / 热键通道**（R2）：情绪不再只能用 18 个 tracking 参数硬凑，
 > 可直接触发模型作者的 `.exp3.json`（`ExpressionActivationRequest`）或热键；
 > 默认仍是「参数近似」，切换后在动作结束时自动释放。

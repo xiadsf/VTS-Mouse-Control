@@ -1,5 +1,31 @@
 # 更新日志
 
+## 0.3.1 (2026-11-24)
+
+**R4：常驻待机曲线分段随机。**
+
+### 问题
+`IdleEngine` 的 `curve_t` 单调累加、`MotionBank.sample` 用 `t_ms % total` 取模，
+所以 `idle-calm` 永远从 0 播到 64.5 秒再回到 0 —— 观感上是「每 64.5 秒一模一样地循环一次」，
+后半段（如果随机进入本可以看到的部分）永远走同一个顺序。
+AIRI 的 MAGIC 片段是随机截取一段（动作池里的 `offset` 就是干这个的），但常驻曲线没有。
+
+### 改动
+- 新增配置 `idle.curve_loop_mode`（默认 `loop` = 0.2.9 行为 / `segment`）、
+  `idle.curve_segment_min_ms`（默认 8000）、`idle.curve_segment_max_ms`（默认 20000）
+- `IdleEngine._sample_curve()`：`segment` 模式下维护 `curve_offset` + `curve_elapsed`，
+  段到时随机换起点；段间用 `crossfade_ms` 对**新旧两段同时采样**并按 `cubism_ease` 混合
+  （不是把增益降到 0 再升起来，那样会有可见的塌陷）
+- `loop` 模式逐帧结果与 0.2.9 完全一致（`curve_t` 仍驱动呼吸相位，没有改动）
+- 按交接文档 T4 的范围**未加 GUI**：需要时手动把 `idle.curve_loop_mode` 改成 `segment`
+
+### 验证
+`selftest.py` 新增第 14 节 7 项断言：默认 loop、非法值纠正、段长交换、
+loop 下 offset 恒为 0、segment 下 20 秒换段 6 次、播放位置确实改变、
+**段间最大跳变 1.96° vs loop 1.40°**（交叉淡化没有引入硬跳变）。
+
+`python selftest.py`：**14 节 139 项全 OK / 0 FAIL**。
+
 ## 0.3.0 (2026-11-24)
 
 **R2：模型自带表情 / 热键通道 —— 情绪不再只能靠 18 个参数硬凑。**
