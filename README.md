@@ -1,7 +1,9 @@
 # VTS 无面捕插件
 
-> **版本 0.3.1**（2026-11-24）· 更新记录见 [CHANGELOG.md](CHANGELOG.md)
+> **版本 0.3.2**（2026-11-24）· 更新记录见 [CHANGELOG.md](CHANGELOG.md)
 >
+> 0.3.2 动作池**分层互斥**（`layer`：curve / body / face / blink / emotion）
+> 并把交叉淡化数量上限设为 `idle.max_fading`（默认 1），短动作不再堆叠糊成一团。
 > 0.3.1 常驻曲线支持**分段随机**（`idle.curve_loop_mode=segment`）：
 > 每次随机播 8–20 秒、段间交叉淡化，不再每 64.5 秒一模一样地循环一次。
 > 0.3.0 **模型自带表情 / 热键通道**（R2）：情绪不再只能用 18 个 tracking 参数硬凑，
