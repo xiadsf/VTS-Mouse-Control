@@ -1,5 +1,34 @@
 # 更新日志
 
+## 0.2.10 (2026-11-24)
+
+**R6：加速度模式 `moving` 解耦 —— 停手后跟随能真正淡出。**
+
+### 问题
+0.2.9 及以前，`build_pose` 里只要 `mode_w > 0.05` 就强制 `moving = True`（[main.py:1790](main.py#L1790) 的旧代码）。
+后果：`follow_weight` 永远停在 1.0、`blend.exit_s` 永不生效、
+`curve_while_follow` / `action_while_follow` 长期被压到 0.85 / 0.70，
+用户停止操作后模型永远处于「跟随淡入完成」状态，没有回到待机原型的过渡。
+
+### 改动
+- 新增配置：`game.input_intent_release`（bool，默认 **False** = 0.2.9 行为）、
+  `game.input_intent_window_ms`（默认 **100**，范围 20–1000）、
+  `game.input_intent_threshold`（默认 **6.0** counts，范围 0–200）
+- `InputRouter` 新增 `intent_acc`：按 `exp(-dt/window)` 衰减的位移累计，
+  `last_diag` 增加 `intent` / `intent_acc`。判定只用**位移累计**，不用事件数（噪声下事件数可能恒 >0）
+- `build_pose`：开启后 `moving = diag["intent"]`；`mix_w` 与判定完全解耦（它只管限幅/增益插值）
+- `sanitize()` 新增 `_as_bool()`：`bool("false")` 是 True，手改 JSON 写字符串会静默开开关，
+  现在按字符串语义解析（"1"/"true"/"yes"/"on" 为真）
+- GUI「全屏游戏 → ② 加速度手感」新增开关 + 判定窗口 + 判定阈值
+
+### 验证
+`selftest.py` 新增第 12 节 9 项断言：默认关闭、越界夹取、bool 归一化、
+意图判定（6 counts → True、停手 3 秒 → False）、`mode_w` 不受影响、
+`FollowBlender` 按 `exit_s` 淡出到 <0.05（实测 1.22s / exit_s 1.40s）、
+端到端「开启→淡出 / 关闭→恒在跟随」。
+
+`python selftest.py`：**12 节 114 项全 OK / 0 FAIL**。
+
 ## 0.2.9 (2026-11-24)
 
 **R1 合成仲裁 + R3 视线锁定**：补上 AIRI 的「装配图」，而不是继续加零件。
