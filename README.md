@@ -21,9 +21,7 @@
 
 **VTS 无面捕插件** 是一款面向 Windows 的轻量级 [VTube Studio](https://denchisoft.com/) 插件。无需摄像头、手机面捕或高算力识别软件，只需正常使用鼠标，就能让 Live2D 模型具备自然的转头、视线跟随、呼吸、眨眼与丰富微动作。
 
-当前主发行版（v0.4.2）使用 **Go 1.27.5 + [MyGo](https://mygo.run) 原生 UI** 重写：桌面控制面板与驱动引擎都编译在同一个原生窗口程序里，**不再依赖 Python、Node.js 或 WebView2 运行时**。GitHub Release 提供 Windows x64 安装包。
-
-仓库根目录同时保留了 Python 参考实现（`main.py` / `gui.py` / `webui/`）。Go 版在算法、配置语义与 VTS 协议行为上以 Python 实现为对照逐项移植，两者共用同一份配置与授权缓存文件。Go 版开发细节见 [go/README.md](go/README.md)。
+本项目使用 **Go 1.27.5 + [MyGo](https://mygo.run) 原生 UI** 实现：桌面控制面板与驱动引擎都编译在同一个原生窗口程序里，**不依赖 Python、Node.js 或 WebView2 运行时**。GitHub Release 提供 Windows x64 安装包，全部源码位于仓库的 [`go/`](go/) 目录。
 
 ### 它解决了什么问题？
 
@@ -124,7 +122,7 @@
 | **全屏游戏** | 选择自动识别或手动切换游戏模式，单独微调锁光标状态下的移动灵敏度、甩鼠加速与自动回中速度 |
 | **基础设置** | 修改 VTS 连接地址与端口、引擎帧率、AIRI 微动作参数与模型安全限幅，以及启动标定向导 |
 | **运行日志** | 查看引擎实时输出（最近 200 行），复制日志用于排查或反馈 |
-| **关于** | 查看版本信息、项目背景、已连接模型与配置文件所在目录 |
+| **关于** | 查看版本信息、项目说明、已连接模型与配置文件所在目录 |
 
 ### 命令行参数
 
@@ -156,7 +154,7 @@ go run ./cmd/vtsmc --calibrate
 
 ## 数据与配置
 
-Go 版与 Python 版**共用同一份配置格式和同一个数据目录**，老用户升级不丢配置。数据目录按以下优先级解析（取第一个可写目录）：
+插件与旧版**共用同一份配置格式和同一个数据目录**，老用户升级不丢配置。数据目录按以下优先级解析（取第一个可写目录）：
 
 1. 环境变量 `VTS_PLUGIN_DATA_DIR`
 2. 程序目录（仅当程序目录下存在 `portable.flag` 或 `portable.txt` 时）
@@ -169,12 +167,12 @@ Go 版与 Python 版**共用同一份配置格式和同一个数据目录**，�
 
 | 文件 | 用途 |
 | --- | --- |
-| `vts_config.json` | 全部界面设置，修改后自动保存；Go 版与 Python 版字段逐项一致 |
+| `vts_config.json` | 全部界面设置，修改后自动保存 |
 | `vts_token.txt` | VTube Studio 插件授权凭证；授权异常时删除后重启可重新弹窗授权 |
 | `vts_engine.log` | 运行日志（反馈问题时可附上报错片段） |
 | `vts_config.backup-<时间戳>.json` | 标定向导写回安全限幅前的自动备份 |
 
-- 兼容性说明：Go 版能正确读取 Python 版写出的 `1800.0` 这类整数值浮点，以及两层结构的 `ui.folded`。
+- 兼容性说明：能正确读取旧版写出的 `1800.0` 这类整数值浮点，以及两层结构的 `ui.folded`。
 - 如需恢复默认设置，可在对应页面点击「重置本页」，或关闭程序后删除 / 重命名 `vts_config.json`。
 - 实际路径可在界面 **关于** 页或 `--diag` 输出中查看。
 
@@ -188,16 +186,18 @@ Go 版与 Python 版**共用同一份配置格式和同一个数据目录**，�
 - Go **1.27.5**（`go version` 确认）
 - 仅生成 NSIS 安装包时需要 NSIS 3.x：`go tool mygo build` 在 Windows 上找不到 NSIS 时会自动下载；也可自行安装 NSIS 并加入 `PATH`，或只用 `go\build.ps1`（不带 `-Installer`）构建窗口程序。
 
-### 克隆与运行（Go 版，当前主实现）
+### 克隆与运行
 
 ```powershell
 git clone https://github.com/xiadsf/VTS-Mouse-Control.git
 cd VTS-Mouse-Control\go
 
-go run ./cmd/vtsmc                 # 打开桌面控制面板
+go run ./cmd/vtsmc                 # 打开桌面控制面板（开发用）
 go run ./cmd/vtsmc --headless      # 只运行引擎
 go run ./cmd/vtsmc --version       # 验证构建与版本号
 ```
+
+> `go run` 仅建议用于开发调试：临时可执行文件所在目录会被当作数据目录，配置可能随构建缓存清理而丢失；日常使用请安装 Release 安装包或运行构建产物。
 
 `go\run.ps1` 与 `go\build.ps1` 会在存在 `.toolchain\env.ps1` 时自动加载工作区便携 Go 工具链；普通 clone 没有该目录时直接使用 `PATH` 中的 Go。
 
@@ -221,19 +221,7 @@ go test ./...
 | `VTS-Mouse-Control-CLI.exe` | 控制台程序，用于 `--calibrate` / `--diag` 等需要终端的命令（由 `build.ps1` 构建） |
 | `vts-mouse-control-setup-<version>-amd64.exe` | Windows x64 安装包（`-Installer` 时由 MyGo / NSIS 生成） |
 
-> 界面包测试若在此环境无法直接 `go test`，可按 [go/README.md](go/README.md) 的方式先 `go test -c ./internal/ui -o .gobuild\ui.test.exe` 再运行。无真实 VTS 时，`internal/vtstest` 提供假 VTS 服务器用于端到端测试。
-
-### Python 参考实现（仓库保留，非当前发行版）
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-python gui.py                      # 或双击 run.bat / run.vbs
-python main.py --headless
-```
-
-根目录的 `build.ps1`、`VTS-Mouse-Control.spec` 与 `requirements-build.txt` 对应 Python 版的 PyInstaller 打包流程；当前 GitHub Release 发布的是 Go 原生版安装包。
+> 若所在环境无法直接 `go test` 界面包，可按 [go/README.md](go/README.md) 的方式先 `go test -c ./internal/ui -o .gobuild\ui.test.exe` 再运行。无真实 VTS 时，`internal/vtstest` 提供假 VTS 服务器用于端到端测试。
 
 ### GitHub Actions
 
@@ -245,22 +233,18 @@ python main.py --headless
 
 ```text
 VTS-Mouse-Control/
-├── go/                            # 当前主实现：Go + MyGo 原生桌面版
+├── go/                            # Go + MyGo 原生桌面版源码
 │   ├── cmd/vtsmc/                 # 入口与命令行（GUI / headless / diag / calibrate）
+│   ├── cmd/mkicon/                # 图标生成小工具
 │   ├── internal/                  # engine / input / motion / vts / config / ui / vtstest ...
 │   ├── resources/icon.png         # 桌面图标资源
 │   ├── mygo.json                  # MyGo 应用配置（名称、版本、标识、输出目录）
 │   ├── build.ps1 / run.ps1        # Windows 构建 / 开发运行脚本
 │   ├── go.mod / go.sum
-│   └── README.md                  # Go 版开发说明（设计、验证、已知差异）
-├── main.py / gui.py / webui/      # Python 参考实现（pywebview 壳 + Web 前端）
-├── airi_motions.json              # Python 版待机动作曲线数据（源自 Project AIRI）
-├── airi_motions_var.json          # Python 版扩展随机待机动作曲线数据
-├── selftest.py / magic_gen.py     # Python 离线自测与曲线扩样工具
-├── build.ps1 / VTS-Mouse-Control.spec / requirements*.txt  # Python 旧版打包
-├── version.py                     # Python 版版本与项目元信息
-├── .github/workflows/release.yml  # GitHub Actions 自动构建与发布流水线
-├── CHANGELOG.md                   # 版本更新日志
+│   └── README.md                  # Go 版开发说明（设计、验证、已知限制）
+├── .github/workflows/release.yml  # GitHub Actions 构建、测试与产物上传
+├── .gitignore
+├── CHANGELOG.md                   # 版本更新日志（含项目历史）
 ├── THIRD_PARTY_NOTICES.md         # 上游与第三方组件版权与许可声明
 ├── LICENSE                        # MIT 开源许可证
 └── README.md                      # 本说明文档
@@ -270,12 +254,11 @@ VTS-Mouse-Control/
 
 ## 已知限制
 
-- 当前 Release 安装包只包含 Go 桌面主程序；`VTS-Mouse-Control-CLI.exe` 需通过源码构建或 `go run` 使用。
-- Go 版尚未移植 Python 的调试子命令 `--list-params` / `--probe` / `--scope`；`--version` / `--diag` / `--headless` / `--gui` / `--page` / `--calibrate` 可用。
-- 单实例互斥尚未在 Go 版实现，重复启动会打开多个窗口。
+- 当前 Release 安装包只包含桌面主程序；`VTS-Mouse-Control-CLI.exe` 需通过源码构建或 `go run` 使用。
+- 命令 `--list-params` / `--probe` / `--scope` 未提供；`--version` / `--diag` / `--headless` / `--gui` / `--page` / `--calibrate` 可用。
+- 单实例互斥尚未实现，重复启动会打开多个窗口。
 - 注入帧率实测约 57–58 fps（目标 60 Hz），主循环调度损耗仍待优化。
-- 全屏游戏（加速度模式）逻辑与 Python 版逐行一致，但尚未在真实全屏游戏环境下验证。
-- `selftest.py`（Python 自检工具）未移植到 Go；Go 侧由各包单元测试与假 VTS 服务器端到端测试替代。
+- 全屏游戏（加速度模式）已按同一算法移植，但尚未在真实全屏游戏环境下验证。
 - MyGo 1.0.0-beta.12 尚不支持按元素指定字体族，界面数字以固定宽度列与固定小数位代替等宽字体。
 - 安装包未做代码签名，首次运行可能出现 SmartScreen 提示（请先核对 SHA256）。
 
@@ -288,7 +271,7 @@ VTS-Mouse-Control/
 - **提交问题反馈（Issue）**：请简要描述复现步骤，并附上 Windows 版本、VTube Studio 版本、插件版本以及「运行日志」中的报错信息（注意隐藏个人路径或授权信息）。
 - **参与代码贡献（PR）**：
   1. Fork 本仓库并新建分支（如 `git checkout -b feat/your-idea`）。
-  2. Go 版改动后至少运行：
+  2. 改动后至少运行：
 
      ```powershell
      cd go
@@ -306,7 +289,7 @@ VTS-Mouse-Control/
 本项目（**VTS-Mouse-Control**）基于 **[MIT License](LICENSE)** 开源发布（`Copyright (c) 2026 xiadsf`）。
 你可以在遵守 MIT 许可证条款及保留原始版权声明的前提下，自由使用、复制、修改、合并、发布和分发本项目的源代码与构建产物。
 
-所有上游项目及第三方组件的版权归属声明与许可证文本收录于 **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)**，随源码一同提供。Go 版使用的主要开源组件包括：
+所有上游项目及第三方组件的版权归属声明与许可证文本收录于 **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)**，随源码一同提供。项目使用的主要开源组件包括：
 
 - **[MyGo](https://github.com/egoist/mygo)** — 纯 Go 跨平台原生 UI 库（MIT License），用于桌面界面与 Windows 安装包构建。
 - **[coder/websocket](https://github.com/coder/websocket)** — WebSocket 客户端（ISC License），用于 VTube Studio API 通信。
@@ -322,12 +305,10 @@ VTS-Mouse-Control/
   - **原始版权声明**：`Copyright (c) 2024-PRESENT Neko Ayaka`（上游团队：Moeru AI Project AIRI Team）
   - **原项目许可证**：MIT License（完整原文见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）
   - **移植与参考范围**：
-    - `airi_motions.json`：提取自 AIRI (`@proj-airi/stage-ui-live2d` / `use-live2d-motion-magic`) 的内置 MAGIC 关键帧数据集；`airi_motions_var.json` 与 `magic_gen.py` 基于该数据集离线 VAR(2) 扩样生成。Go 版对应数据位于 `go/internal/motion/`。
-    - `main.py`（Python 参考实现）与 `go/internal/engine`、`go/internal/motion` 中的自然视线分担（`focus-bias.ts`）、视线锁定思路（`view-target.ts`）、扫视非均匀间隔概率分布（`eye-motions.ts` / `gaze.ts`）、二阶弹簧跟随（`motion-control-spring.ts`）、节拍律动（`beat-sync.ts`）以及情绪/策略分组（`constants/emotions.ts`、`controls/policy.ts`）。
+    - `go/internal/motion/airi_motions.json`：提取自 AIRI (`@proj-airi/stage-ui-live2d` / `use-live2d-motion-magic`) 的内置 MAGIC 关键帧数据集；`go/internal/motion/airi_motions_var.json` 是基于该数据集离线 VAR(2) 扩样生成的扩展曲线。
+    - `go/internal/engine`、`go/internal/motion` 中的自然视线分担（`focus-bias.ts`）、视线锁定思路（`view-target.ts`）、扫视非均匀间隔概率分布（`eye-motions.ts` / `gaze.ts`）、二阶弹簧跟随（`motion-control-spring.ts`）、节拍律动（`beat-sync.ts`）以及情绪/策略分组（`constants/emotions.ts`、`controls/policy.ts`）。
 
-同时感谢以下开源项目与官方生态：
+同时感谢以下项目与生态：
 
 - **[VTube Studio](https://denchisoft.com/)** — 提供开放稳定的本地插件接口与参数驱动能力。
-- **[pyvts](https://github.com/Genteki/pyvts)** — Python VTube Studio API 客户端库（MIT License），用于 Python 参考实现。
-- **[pywebview](https://github.com/r0x0r/pywebview)** — 轻量级桌面窗口框架（BSD 3-Clause License），用于 Python 参考实现。
 - **[Live2D Cubism](https://www.live2d.com/)** — 自然眨眼、呼吸与平滑过渡曲线的设计参考来源。
