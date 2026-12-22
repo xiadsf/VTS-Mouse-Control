@@ -1,311 +1,333 @@
-# VTS 无面捕插件
+<div align="center">
 
-> **版本 0.3.5**（2026-11-24）· 更新记录见 [CHANGELOG.md](CHANGELOG.md)
->
-> 0.3.5 引擎**按配置版本号缓存快照**（不再每帧深拷贝整棵配置树），
-> 「关于」页新增当前模型 / 参数数 / 热键数 / 表情数，换模型排查更直接。
-> 0.3.4 补齐两个一直没写入的通道（`FacePositionZ` 透视、`TongueOut` 吐舌，
-> 后者默认关闭），并新增 **`--calibrate` 安全限幅标定向导**（写回前自动备份配置）。
-> 0.3.3 统一两种跟随模式的**原点**（`follow.center_mode`：屏幕中心 / 切入游戏时的位置 / 手动）
-> 并新增中心**死区**，位置 ↔ 加速度切换不再「先飘一下」。
-> 0.3.2 动作池**分层互斥**（`layer`：curve / body / face / blink / emotion）
-> 并把交叉淡化数量上限设为 `idle.max_fading`（默认 1），短动作不再堆叠糊成一团。
-> 0.3.1 常驻曲线支持**分段随机**（`idle.curve_loop_mode=segment`）：
-> 每次随机播 8–20 秒、段间交叉淡化，不再每 64.5 秒一模一样地循环一次。
-> 0.3.0 **模型自带表情 / 热键通道**（R2）：情绪不再只能用 18 个 tracking 参数硬凑，
-> 可直接触发模型作者的 `.exp3.json`（`ExpressionActivationRequest`）或热键；
-> 默认仍是「参数近似」，切换后在动作结束时自动释放。
-> 0.2.11 新增 `--scope` **分层可视化**：不连 VTS，打印 curve / gesture / breath /
-> blink / beat / follow 各层对头部角的瞬时贡献，用于判断「是谁在动」。
-> 0.2.10 **加速度模式停手后能真正淡出**（R6）：新增 `game.input_intent_release`，
-> 用 Raw Input 位移累计判断「是否在操作」，不再恒视为在跟随；默认关闭 = 0.2.9 行为。
-> 0.2.9 补上 AIRI 的「装配图」而不是再加零件：**跟随优先的合成仲裁**（R1）+
-> **视线锁定**（R3）。待机曲线不再顶满限幅把鼠标挤掉，跟随时「看哪里」由鼠标决定；
-> 差距分析与后续计划见 [AIRI复刻差距与改进计划_交接文档.md](AIRI复刻差距与改进计划_交接文档.md)。
-> 0.2.8 动作池按 AIRI 来源分组、组头可折叠；0.2.7 界面打磨：字重收敛、间距回到 4px 网格、图标统一、磁贴只放数字；
-> 0.2.6 **加速度输出强度拆成 X / Y 两个**（game.gain_x / gain_y），
-> 旧配置的 game.output_gain 会自动迁移；0.2.5 加速度模式新增**独立的 X / Y 输出上下限**
-> （game.x_min/x_max/y_min/y_max、game.output_gain），与位置模式互不影响。
-> 0.2.4 修复 **强制 / 自动加速度模式没有跟随**：Raw Input 的隐藏窗口原先建在引擎线程、
-> 消息泵却在另一线程，Windows 不会把 `WM_INPUT` 投递过去，导致输入恒为 0。
-> 0.2.3 **重做设置界面视觉**：设计令牌直接取自本机 `AI-Image-Workbench` 1.7.x
-> （黑白灰极简、圆角卡片、药丸开关、自绘下拉框与悬浮滚动条），亮/暗双主题；
-> 功能与配置键完全不变。0.2.2 完成**第二批 AIRI 数值移植**：弹簧跟随、
-> 4 种节拍风格、MAGIC 离线 VAR 扩样（6 条新曲线）。0.2.1 完成第一批：
-> focus-bias 头/身/眼分担、eye-motions 非均匀间隔、9 种 AIRI 情绪表情，
-> 详见 [AIRI_Live2D_组件审计.md](AIRI_Live2D_组件审计.md)。0.2.0 新增
-> **全屏游戏 · 加速度跟随**（Raw Input 相对位移）。
+# VTS 无面捕插件 (VTS-Mouse-Control)
 
-用**鼠标**驱动 VTube Studio 里的 Live2D 模型，无需面部捕捉；待机动作从 **AIRI** 复刻；前端是**独立的原生桌面窗口**（tkinter），**不使用 Web UI / 浏览器 / HTTP**。全部本地数值计算，不消耗任何后台模型 token。
+**无需摄像头与手机面捕，用鼠标就能让 VTube Studio 模型自然呼吸、眨眼、跟随视线与游戏互动**
 
-## 核心设计
+[![Version](https://img.shields.io/badge/version-0.4.2-4f46e5.svg)](CHANGELOG.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-22c55e.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078d4.svg)](#安装与快速开始)
+[![Go](https://img.shields.io/badge/Go-1.27.5-00ADD8.svg)](https://go.dev/)
+[![UI](https://img.shields.io/badge/UI-MyGo%20native-10b981.svg)](https://mygo.run)
+[![VTube Studio](https://img.shields.io/badge/VTube%20Studio-Plugin-10b981.svg)](#安装与快速开始)
 
-| 概念 | 说明 |
-|---|---|
-| **随机动作是底盘** | AIRI MAGIC 曲线、呼吸、眨眼、**25 个**加权随机动作（16 动作 + 9 情绪表情，其中「俏皮吐舌」默认关闭）**始终播放** |
-| **鼠标跟随是叠加层** | 鼠标跟随不是与待机互斥的独立状态，而是叠加在底盘之上的一层：`姿态 = 随机动作底盘 + follow_weight × 鼠标跟随` |
-| **头/身/眼分担**（0.2.1） | 复刻 AIRI `focus-bias.ts`：头部转 55%、身体 15%、眼睛补足剩余使视线落在目标上；`focus.enabled=False` 可回到旧分配 |
-| **进出平滑度可调** | `follow_weight` 用可配置的时长淡入 / 淡出（再经 smoothstep），默认 **进入 0.85s / 退出 1.40s**（较大值，过渡明显柔和）；总览页实时显示当前权重 |
-| **全屏游戏自动切换**（0.2.0） | 全屏游戏把光标锁在屏幕中心 → 绝对坐标失效 → 自动切换为 **Raw Input 相对位移（加速度）** 驱动；退出游戏平滑切回位置模式。侧栏有独立「全屏游戏」子界面，详见 [第三节](#三gui-页面参考ai-图片工作台--基础设置版式) |
-| **弹簧 / 节拍 / VAR 扩样**（0.2.2） | 可选二阶弹簧跟随（AIRI `motion-control-spring`）、4 种节拍风格（`beat-sync`，按 BPM 定时脉冲）、VAR(2) 残差重采样离线生成 6 条新 MAGIC 曲线；三项默认关闭或保持原行为 |
-| **合成仲裁 · 跟随优先**（0.2.9） | 底盘头部与跟随层不再纯相加：跟随先占位，底盘头部只在剩余余量内叠加（`idle.curve_follow_suppress` 先让权）。VTS 只有注入没有 weight，这一步等价于 AIRI motion-control 的 owner/priority |
-| **视线锁定**（0.2.9） | 复刻 AIRI `view-target.ts`：跟随时把底盘头部的残余摆动从最终角度里抵消（`focus.view_target_counter`），视线落在鼠标方向；歪头与身体律动保留 |
+[核心特性](#核心功能特性) · [适用场景](#适用场景) · [安装与快速开始](#安装与快速开始) · [使用与设置导览](#使用与设置导览) · [数据与配置](#数据与配置) · [从源码构建](#从源码构建) · [已知限制](#已知限制) · [开源许可证](#开源许可证)
 
-> ⚠️ **VTS API 限制（实测）**：插件不能直接写 Live2D `Param*`（会返回 `errorID 453`），只能注入 VTS 内置 tracking 参数，由模型自带映射表转成 `Param*`。本插件注入 18 个实测可用参数。
+</div>
 
 ---
 
-## 一、前置条件
+## 项目简介
 
-1. **VTube Studio 已启动并开启 API**：设置（齿轮）→ **API** → 勾选「Enable API」，端口默认 **8001**。首次连接时 VTS 弹授权窗口，点「允许」。
-2. **带 tkinter 的 Python**：本机为 `C:\Users\xiadsf\AppData\Local\Programs\Python\Python314\python.exe`（3.14）。
-   > 便携版 `C:\dsh-work\ComfyUI_portable\python_embeded\python.exe` **不含 tkinter**，不能启动桌面界面，但仍可跑 `--headless` 引擎。
-3. **依赖**：仅 `pyvts`（已装在 `C:\dsh-work\airi-py\pylibs`，自动加入 `sys.path`）。鼠标坐标用 Windows `GetCursorPos`（ctypes 内置），不需要 pynput。
-   换解释器时 `cv2` 可能为别的版本编译；`main.py` 会自动 stub 掉它（pyvts 只在读取插件图标时用到）。
+**VTS 无面捕插件** 是一款面向 Windows 的轻量级 [VTube Studio](https://denchisoft.com/) 插件。无需摄像头、手机面捕或高算力识别软件，只需正常使用鼠标，就能让 Live2D 模型具备自然的转头、视线跟随、呼吸、眨眼与丰富微动作。
+
+当前主发行版（v0.4.2）使用 **Go 1.27.5 + [MyGo](https://mygo.run) 原生 UI** 重写：桌面控制面板与驱动引擎都编译在同一个原生窗口程序里，**不再依赖 Python、Node.js 或 WebView2 运行时**。GitHub Release 提供 Windows x64 安装包。
+
+仓库根目录同时保留了 Python 参考实现（`main.py` / `gui.py` / `webui/`）。Go 版在算法、配置语义与 VTS 协议行为上以 Python 实现为对照逐项移植，两者共用同一份配置与授权缓存文件。Go 版开发细节见 [go/README.md](go/README.md)。
+
+### 它解决了什么问题？
+
+- **不露脸、不开摄像头，模型也不再僵硬**：鼠标静止时不会停成一张静态立绘，呼吸、眨眼和随机微动作始终自然播放；移动鼠标时视线平滑接管，停手后柔和过渡回待机。
+- **玩全屏游戏锁鼠标，模型依然会动**：FPS、3D 等全屏游戏时，光标通常会被锁定在屏幕中央导致普通鼠标追踪失效。本插件会自动感应全屏锁光标状态，并切换为基于 Raw Input 的相对位移模式，甩枪、转视角时模型都能同步响应。
+- **开箱即用，告别手动改代码**：自带原生桌面设置窗口，所有开关和滑块实时生效、自动保存；针对不同模型还提供安全幅度限制和标定向导，避免脸部拉伸或误张嘴。
 
 ---
 
-## 二、运行
+## 核心功能特性
 
-**推荐：双击 `VTS Plugin.lnk`**（或 `run.vbs`）—— 以 `pythonw.exe` 隐藏启动，
-**完全没有 cmd / conhost 黑色命令行窗口**。
+- **自然平滑的叠加式跟随**
+  - 待机呼吸、眨眼和微动作作为常驻底盘始终运行，鼠标移动时跟随效果平滑淡入，停止移动后自然淡出，告别生硬卡顿的切换感。
+  - 跟随时自动收敛多余的头部晃动，让模型视线稳稳看向光标方向，同时保留自然的呼吸与身体律动。
+- **全屏游戏自动接管**
+  - 自动识别全屏游戏与光标锁定状态，平滑切换为基于鼠标移动速度和方向的跟随模式；可单独调节游戏内灵敏度、甩鼠响应与自动回中速度，退出游戏后自动切回桌面模式。
+- **丰富的待机微动作与情绪**
+  - 内置 25 条动作 / 情绪目录与多组自然待机曲线：眨眼、视线微扫、点头、摇头、歪头、环视、浅笑、打哈欠等，还可开启跟随节拍（BPM）的轻度律动。
+  - 每项动作都可以独立开启或关闭、调整出现频率与时长，并支持点击一键预览效果。
+- **模型自带表情联动与安全保护**
+  - 情绪除内置参数驱动外，还支持直接触发当前模型自带的表情或 VTS 热键，表现更贴合原画效果。
+  - 内置安全限幅保护与交互式标定向导，帮助不同风格的 Live2D 模型避免大幅仰头拉伸或误触张嘴；标定写回前自动备份配置。
+- **轻量原生桌面控制面板**
+  - 7 页控制面板：总览、鼠标跟随、待机动作、全屏游戏、基础设置、运行日志、关于；支持浅色 / 深色主题与高分屏自适应，所有修改即时生效并自动保存。
+  - 界面使用 MyGo 纯 Go 绘制（暖石墨 + 铜橙主题），总览页提供实时「姿态罗盘」，画出最后一帧实际注入的三轴角度；启动更快，也不需要安装 WebView2。
 
-| 入口 | 效果 |
-|---|---|
-| `VTS Plugin.lnk` / `run.vbs` | ✅ 无黑框，推荐 |
-| `run.bat` | 兼容入口；`start` 后立即退出，无常驻黑窗口 |
-| `python.exe gui.py` | 调试用，会挂一个控制台刷屏日志 |
+---
 
-```bat
-:: 调试 / 手动启动
-"C:\Users\xiadsf\AppData\Local\Programs\Python\Python314\python.exe" -B "D:\vts_无面捕插件\gui.py"
+## 适用场景
+
+| 适用人群 | 常见场景 | 使用体验 |
+| --- | --- | --- |
+| **无面捕虚拟主播 / 轻度直播用户** | 不方便架设摄像头、注重隐私，或不想让手机面捕长时间发热耗电时的日常聊天、编程、学习直播 | 仅靠日常鼠标操作即可获得自然呼吸、眨眼与视线跟随，资源占用低 |
+| **游戏主播 / 录屏创作者** | 游玩 FPS、TPS、动作类等会锁定光标的全屏游戏 | 自动接管游戏内鼠标移动，转动视角或快速甩鼠时模型同步做出反应 |
+| **桌面陪伴 / 桌宠用户** | 将 VTube Studio 挂在屏幕角落作为桌面角色陪伴 | 即使长时间不动鼠标，模型也会自然呼吸、眨眼并随机做出可爱微动作 |
+
+---
+
+## 安装与快速开始
+
+### 环境要求
+
+- **操作系统**：Windows 10 / Windows 11（64 位 `x64`）
+- **VTube Studio**：已安装并加载好 Live2D 模型
+- **VTube Studio API**：在 VTS 中打开 **设置（齿轮图标）→ 常规设置 → VTube Studio Plugins → Start API**（默认监听 `127.0.0.1:8001`）
+- **使用 Release 安装包**：无需安装 Python、Node.js 或 WebView2 运行时
+- **从源码构建**：Go `1.27.5`（见 [从源码构建](#从源码构建)）
+
+### 方式一：下载安装包（推荐）
+
+1. 前往 [GitHub Releases](https://github.com/xiadsf/VTS-Mouse-Control/releases) 下载最新版 `vts-mouse-control-setup-0.4.2-amd64.exe`（推荐同时下载 `SHA256SUMS-installer.txt`）。
+2. （可选）校验安装包 SHA256：
+
+   ```powershell
+   (Get-FileHash .\vts-mouse-control-setup-0.4.2-amd64.exe -Algorithm SHA256).Hash
+   # 或：certutil -hashfile .\vts-mouse-control-setup-0.4.2-amd64.exe SHA256
+   ```
+
+   当前 v0.4.2 安装包的 SHA256 为：
+
+   ```text
+   c6b678c19b29fe1ec57ffb5dc58d52c25b462ec141c5c52eb2d1529947ad623a
+   ```
+
+3. 双击安装包并按向导完成安装（当前用户安装，无需管理员权限）：
+   - 默认安装目录：`%LOCALAPPDATA%\Programs\VTS 无面捕插件`
+   - 创建开始菜单快捷方式；完成页可选择创建桌面快捷方式
+   - 在「Windows 设置 → 应用」中注册卸载程序，可随时卸载
+4. 启动 **VTS 无面捕插件**，按下方步骤在 VTube Studio 中点击允许完成首次授权。
+
+> **关于代码签名**：当前安装包**未使用商业代码签名证书**，Windows SmartScreen 可能提示「Windows 已保护你的电脑」。请先按上面命令核对 SHA256 与 `SHA256SUMS-installer.txt` 一致，再点击「更多信息 → 仍要运行」。
+
+### 方式二：免安装运行（便携版）
+
+从源码构建得到的 `go/build/windows-amd64/VTS 无面捕插件.exe` 与 `VTS-Mouse-Control-CLI.exe` 可放在任意目录直接运行，无需安装。若希望配置跟随程序目录存放，在程序同级目录新建空文件 `portable.flag` 或 `portable.txt` 即可（详见 [数据与配置](#数据与配置)）。构建方法见 [从源码构建](#从源码构建)。
+
+### 首次连接授权
+
+1. 保持 VTube Studio 运行并加载你的 Live2D 模型，确认 Start API 已开启（默认 `127.0.0.1:8001`）。
+2. 启动 **VTS 无面捕插件**。
+3. 第一次连接时，VTube Studio 会弹出本插件的授权提示，点击 **Allow（允许）** 即可立即生效（引擎最多等待约 120 秒）。
+4. 授权凭证会自动保存到 `vts_token.txt`，之后再次启动无需重复确认。
+5. 所有常用功能都可以在设置面板中实时调节，无需编辑任何配置文件。如果个别模型抬头幅度过大或容易误张嘴，可在「基础设置 → 模型安全限幅」调整或运行标定。
+
+> **连接失败排查**：确认 VTS 的 Start API 已开启且端口与插件「基础设置」一致；在面板「运行日志」中查看报错；如果授权异常，关闭插件后删除 `vts_token.txt`，重启插件并重新点击 Allow。
+
+---
+
+## 使用与设置导览
+
+本插件的所有参数均可在桌面界面中直接调节并自动保存，无需手动修改配置文件：
+
+| 页面 | 你可以做什么 |
+| --- | --- |
+| **总览** | 查看 VTS 连接状态、实时帧率与当前动作，查看实时三轴「姿态罗盘」，一键启停驱动或切换常用开关 |
+| **鼠标跟随** | 调整跟随灵敏度、平滑度、左右 / 上下转动幅度、轴向翻转、中心原点，以及进入 / 退出跟随的过渡速度 |
+| **待机动作** | 切换待机节奏，开关 25 条动作 / 情绪、调整权重 / 频率 / 时长并一键试播，配置模型原生表情 / 热键联动与节拍律动 |
+| **全屏游戏** | 选择自动识别或手动切换游戏模式，单独微调锁光标状态下的移动灵敏度、甩鼠加速与自动回中速度 |
+| **基础设置** | 修改 VTS 连接地址与端口、引擎帧率、AIRI 微动作参数与模型安全限幅，以及启动标定向导 |
+| **运行日志** | 查看引擎实时输出（最近 200 行），复制日志用于排查或反馈 |
+| **关于** | 查看版本信息、项目背景、已连接模型与配置文件所在目录 |
+
+### 命令行参数
+
+窗口版与 `VTS-Mouse-Control-CLI.exe` 使用同一套参数（`--calibrate` 等需要终端交互的命令请使用 CLI 或 `go run`）：
+
+| 参数 | 说明 |
+| --- | --- |
+| `--gui` | 打开桌面控制面板（默认行为） |
+| `--page=<name>` | 启动后直接打开指定页面：`overview` / `follow` / `idle` / `game` / `settings` / `logs` / `about` |
+| `--headless` | 只运行驱动引擎，不打开窗口 |
+| `--diag` | 打印版本、数据目录、配置 / 令牌 / 日志路径、VTS 目标、引擎频率与动作数量后退出 |
+| `--calibrate` | 进入安全限幅标定向导（交互式，需要终端与运行中的 VTS） |
+| `--version` | 打印版本号后退出 |
+
+### 安全限幅标定
+
+如果发现模型仰头过大、歪头过度或莫名张嘴，可以运行交互式标定向导：
+
+```powershell
+cd go
+go run ./cmd/vtsmc --calibrate
 ```
 
-> 无黑框启动时引擎日志不显示在控制台，改为落盘到
-> `C:\dsh-work\airi-py\vts_engine.log`；GUI 内「运行日志」页仍可实时查看全部输出。
-> 启动器里的 Python 路径写在 `run.vbs` 顶部 `PYW`，换机器时改这一行即可。
+- 向导会独占 VTS 连接，逐轴推进正弦运动，按回车保留当前值，或输入数字修改后回车。
+- 写回 `safe.*` 之前会自动备份为 `vts_config.backup-<时间戳>.json`。
+- 当前 Release 的安装包**只包含桌面主程序**，未随身附带控制台版 `VTS-Mouse-Control-CLI.exe`；安装版的「打开标定向导」按钮需要同目录存在该 CLI 才能获得完整控制台输出。请使用上面的源码命令，或按 [从源码构建](#从源码构建) 生成 CLI 后放入同目录。
 
-其它命令（用任一 Python 均可）：
+---
 
-```bat
-...\python.exe gui.py --page=idle     :: 启动后直接打开「待机动作」页
-...\python.exe main.py --headless     :: 无窗口，仅跑引擎（控制台）
-...\python.exe main.py --list-params  :: 列出 18 个 tracking 参数及 VTS 范围
-...\python.exe main.py --diag         :: 推 6 秒平滑正弦，肉眼自检模型是否顺滑
-...\python.exe selftest.py            :: 离线自测（不连 VTS，验证叠加语义与平滑度）
+## 数据与配置
+
+Go 版与 Python 版**共用同一份配置格式和同一个数据目录**，老用户升级不丢配置。数据目录按以下优先级解析（取第一个可写目录）：
+
+1. 环境变量 `VTS_PLUGIN_DATA_DIR`
+2. 程序目录（仅当程序目录下存在 `portable.flag` 或 `portable.txt` 时）
+3. `%LOCALAPPDATA%\VTS-Mouse-Control`（默认）
+4. `~/.vts-mouse-control`
+5. 程序所在目录
+6. `%TEMP%\VTS-Mouse-Control`
+
+默认数据目录下的文件：
+
+| 文件 | 用途 |
+| --- | --- |
+| `vts_config.json` | 全部界面设置，修改后自动保存；Go 版与 Python 版字段逐项一致 |
+| `vts_token.txt` | VTube Studio 插件授权凭证；授权异常时删除后重启可重新弹窗授权 |
+| `vts_engine.log` | 运行日志（反馈问题时可附上报错片段） |
+| `vts_config.backup-<时间戳>.json` | 标定向导写回安全限幅前的自动备份 |
+
+- 兼容性说明：Go 版能正确读取 Python 版写出的 `1800.0` 这类整数值浮点，以及两层结构的 `ui.folded`。
+- 如需恢复默认设置，可在对应页面点击「重置本页」，或关闭程序后删除 / 重命名 `vts_config.json`。
+- 实际路径可在界面 **关于** 页或 `--diag` 输出中查看。
+
+---
+
+## 从源码构建
+
+### 环境准备
+
+- Windows 10 / 11 x64
+- Go **1.27.5**（`go version` 确认）
+- 仅生成 NSIS 安装包时需要 NSIS 3.x：`go tool mygo build` 在 Windows 上找不到 NSIS 时会自动下载；也可自行安装 NSIS 并加入 `PATH`，或只用 `go\build.ps1`（不带 `-Installer`）构建窗口程序。
+
+### 克隆与运行（Go 版，当前主实现）
+
+```powershell
+git clone https://github.com/xiadsf/VTS-Mouse-Control.git
+cd VTS-Mouse-Control\go
+
+go run ./cmd/vtsmc                 # 打开桌面控制面板
+go run ./cmd/vtsmc --headless      # 只运行引擎
+go run ./cmd/vtsmc --version       # 验证构建与版本号
 ```
 
-`--page=` 可选值：`overview` / `follow` / `idle` / `game` / `basic` / `log` / `about`。
+`go\run.ps1` 与 `go\build.ps1` 会在存在 `.toolchain\env.ps1` 时自动加载工作区便携 Go 工具链；普通 clone 没有该目录时直接使用 `PATH` 中的 Go。
 
-**架构**：`gui.py` 是唯一前端入口 —— tkinter 主线程画界面，后台线程跑 `main.py` 的 asyncio 引擎，两者共享同一个 `AppState`，设置**实时生效**，无需重启、无需 HTTP / 浏览器 / IPC。
+### 构建与打包
 
----
+```powershell
+cd go
+go build ./...
+go vet ./...
+go test ./...
 
-## 三、GUI 页面（视觉规格对齐「AI 图片工作台」1.7.x）
-
-界面为**纯 tkinter 自绘**，不引入新依赖：黑白灰极简配色、抗锯齿圆角卡片
-（圆角逐像素合成到 `PhotoImage`）、药丸开关、圆角输入框与下拉框、
-细悬浮滚动条、圆角浮层 Toast、暗色标题栏；亮/暗主题一键切换，
-侧栏可收起为图标栏。设计令牌（色值、圆角、尺寸）取自工作台的
-`web/css/theme.css` 与 `components.css`，原生 `ttk.Combobox` /
-`ttk.Scrollbar` 已全部替换为自绘控件。
-
-### 总览
-连接状态、注入帧率、**跟随叠加权重**、当前动作、实时坐标与输出角度、累计帧数、运行时长；快捷开关；启动/暂停注入、重新连接 VTS、保存设置。
-
-### 次级页面 1 · 鼠标跟随
-- **① 进入 / 退出平滑度**（本版核心）
-  - `blend.enter_s` 淡入时长（秒），默认 **0.85**，范围 0.05–4.0
-  - `blend.exit_s` 淡出时长（秒），默认 **1.40**，范围 0.05–4.0
-  - `curve_while_follow` 跟随时 MAGIC 曲线保留（0.85）、`action_while_follow` 随机动作保留（0.70）、`follow_gain` 叠加层强度（1.00）
-  - 数值越大越柔和；默认已给较大值。改小即变快，自测实测 0.20s vs 0.85s。
-- **② 轴向翻转**：`flip_x` / `flip_y`、Z 轴倾斜联动
-- **③ X / Y 轴上下限**：`x_min/x_max/y_min/y_max`（度），归一化鼠标 `[-1,1]` 线性映射到该区间；不对称上下限可加固定偏置
-- **④ 手感**：灵敏度、输出强度、平滑系数、头/眼跟随比（AIRI 0.57）、眼球引导、身体联动、静止回落时间
-- **⑤ AIRI 焦点偏置**（0.2.1）：`focus.enabled` 开关与 `head_gain .55` / `body_gain .15` /
-  `body_to_head 1/3` / `follow_s .12` / `eye_compensation` 调节；关闭即回到 0.2.0 分配。
-  **视线锁定**（0.2.9）：`focus.view_target` 开关 + `view_target_counter`（0.85，1.0 = 完全锁定，
-  0 = 0.2.8 行为）。VTS 没有独立眼球参数，抵消量落在 `FaceAngleX/Y` 上，语义与 AIRI 等价
-- **⑥ AIRI 弹簧跟随**（0.2.2）：`spring.enabled` 开关 + `follow`（刚度）/ `inertia`（惯性）。
-  `k=30+follow×190`、`m=.75+inertia×2.25`、`c=2(1−.75×inertia)√(km)`，子步 ≤1/120s；
-  关闭即回到指数平滑
-
-### 次级页面 2 · 待机动作
-**25 个**动作按 AIRI 来源分成**动作**（16）与**情绪**（9）两组，组头可折叠并显示
-「已启用 / 总数」；每个动作有开关 / 权重 / 时长 / **试播**；播放策略（待机动作平滑度、加权 / 等权 / 顺序、
-**随机间隔分布**、动作间隔、交叉淡化）；MAGIC 曲线 8 档与强度 / 速度；
-**AIRI 节拍同步**（4 种风格 / BPM / 强度 / 自动切换，默认关闭）。
-工具栏可按标签批量启停「表情组」。
-
-**跟随让权**（`idle.curve_follow_suppress`，默认 **0.6**）：跟随时底盘头部角度只保留
-`1 − 0.6 × 跟随强度`（即 40%），嘴、眼开合、身体、位移照常播放 —— 模型被跟随时不会变「死」。
-0 = 不让权（0.2.8 行为）。
-
-**随机间隔分布**（`idle.interval_mode`，默认 `airi`）复刻
-`stage-ui-live2d/src/utils/eye-motions.ts` 的累积概率表：间隔呈长尾分布
-（最后 10% 区间约 28.5% 概率，均匀仅 10%），比 `uniform` 更拟人；
-区间仍受 `gesture_min_ms/max_ms` 约束。
-
-**待机动作平滑度**（`idle.action_fade_ms`，默认 **600ms**）控制每个动作淡入淡出的
-时长，数值越大越柔和。实现逐行复刻 AIRI 内 Cubism 的 `ACubismMotion`：
-`fadeWeight = fadeIn × fadeOut`，两者都是 `CubismMath.getEasingSine(x) = 0.5 − 0.5cos(πx)`；
-淡出在动作结束前就启动，因此动作结束时权重已归零，不会硬切抽搐。
-详见 [CHANGELOG.md](CHANGELOG.md) 的 0.1.3 节。
-
-动作来源：`use-live2d-motion-magic` 的 MAGIC 数据集、`gaze.ts`（400–2200ms、±0.4、`exp(-10·dt)`）、Cubism `EyeBlink` / `CubismBreath`、AIRI 头骨限制常量（`HEAD_YAW_LIMIT .2` / `HEAD_PITCH_LIMIT .12`）。
-
-### 表情通道（0.3.0）
-
-VTS 除了注入 tracking 参数，还允许插件触发**模型自带**的热键与 `.exp3.json` 表情。
-0.3.0 起「待机动作」页有「表情通道」卡片：
-
-| 通道 | 行为 |
-|---|---|
-| 参数近似（默认） | 与 0.2.9 完全一致：用 `MouthSmile` / `Brow*` / `EyeOpen*` 表达 9 种情绪 |
-| 模型自带表情 | 触发 `ExpressionActivationRequest`（`data.active` + `data.expressionFile`），动作结束时发 `active=false` |
-| 模型热键 | 触发 `HotkeyTriggerRequest`（`ToggleExpression` 语义，再次触发即关闭） |
-
-先点「从 VTS 读取表情 / 热键」，再把 9 个情绪映射到具体条目；**没映射的情绪自动回落到
-参数近似**，所以可以只映射一两个试试。原生通道播放时该情绪不再写嘴 / 眉参数（避免写两遍）。
-请求失败（模型没这个表情、返回 `errorID`）会自动整体回落到参数近似并写日志。
-
-实测（xiunvshaonv，22 个表达式 / 20 个热键）：激活与关闭均 `errorID=None`，
-热键切换语义正确。**停止引擎时会把正在播放的表情释放掉**，不会留在模型上。
-
-### 次级页面 3 · 全屏游戏（0.2.0）
-
-独立子界面，解决**全屏游戏把光标锁在屏幕中心导致位置跟随失效**的问题。
-
-| 卡片 | 内容 |
-|---|---|
-| 运行状态 | 当前输入模式、模式权重、检测到的状态（前台全屏 / 光标锁定 / 位置静止）、Raw Input 位移 Δ、虚拟注视偏移 |
-| ① 切换策略 | 自动切换开关、输入模式（自动 / 强制位置 / 强制加速度）、切换平滑时长、锁定判定时间、两个检测开关 |
-| ② 加速度手感 | 灵敏度、快速甩动增益、回中时间常数、最大偏转（归一化上限）；**停手后淡出**（0.2.10）：判定窗口 / 判定阈值 |
-| ③ 加速度输出 | X / Y 轴上下限（度）、X / Y 各自的输出强度（0–2）；位置模式不受影响 |
-| ④ 原理说明 | 为什么绝对坐标失效、Raw Input 为什么不受影响、检测条件与降级说明 |
-
-**停手后淡出**（`game.input_intent_release`，默认关闭）：0.2.9 及以前加速度模式
-只要模式权重 > 0.05 就恒视为「在跟随」，于是 `follow_weight` 永远停在 1.0、
-`blend.exit_s` 永不生效、`curve_while_follow` / `action_while_follow` 长期被压低。
-开启后改为**位移累计**判定（窗口 `input_intent_window_ms` 默认 100ms、
-阈值 `input_intent_threshold` 默认 6 counts）：停手约 `exit_s` 秒后跟随平滑淡出，
-待机动作恢复满强度。判定只看位移累计而非事件数 —— 噪声下事件数可能恒 >0。
-
-默认 `game.mode = auto`：检测到「前台窗口覆盖整屏」/「`ClipCursor` 把光标限制到小区域」/
-「位置连续 `stuck_ms` 不变」任一条件即切换到加速度模式，退出游戏后按 `switch_s` 平滑切回。
-三种检测相互独立，可分别关闭；诊断时可强制某一模式。
-
-加速度模式最终输出的角度由 `game.x_min/x_max/y_min/y_max`（度）与
-`game.gain_x/gain_y` 决定，并按模式权重与「鼠标跟随」页的位置上下限插值；
-`follow.sensitivity` / 位置上下限只作用于位置模式。`game.max_offset` 仍是映射前的
-归一化上限（0.1–1.5），两者是「先限幅、后定量程」的关系。
-
-> 0.2.4 修复：隐藏窗口原先在引擎线程创建、消息泵在另一个线程，`WM_INPUT` 不会被
-> 投递，强制/自动加速度模式因此恒定零输入（模型不动）。现在窗口与消息泵同线程，
-> `selftest.py` 第 10 节做回归；`RawMouseSource.stop()` 会在引擎重连时回收线程。
-> 加速度模式是「甩动 → 朝该方向看 → 按 `decay_s` 回中」的相对语义，
-> 桌面日常建议用「自动」或「强制位置」。
-
-### 基础设置 / 运行日志 / 关于
-VTS 主机端口、帧率、启动行为、AIRI 微动作底层参数、**模型安全限幅**、
-注入参数表（只读）、实时日志。
-
-**模型安全限幅**（`safe` 段，默认开启）用于防止模型沿 Y 轴被拉长：
-VTS 会把 tracking 参数放大后映射到模型 `Param*`（本机实测
-`FaceAngleY ×1.5 → ParamAngleY`，而 `ParamAngleY` 设计范围仅 ±30）。
-原先按 VTS 参数上限 ±30 clamp，多层叠加冲到 30 时模型参数会到 45，
-Live2D 网格外插 → 拉长。现按模型设计范围反推二次限幅：
-`face_angle_y=18` / `face_angle_z=25` / `body_angle=8` / `face_position_y=10`。
-**换模型后如仍出现拉长或莫名张嘴，把这几项调小即可**（不同模型增益不同）。
-
----
-
-## 四、注入参数表（实测 VTS 范围）
-
-| VTS tracking 参数 | 用途 | 范围 |
-|---|---|---|
-| `FaceAngleX/Y` | 头部左右 / 上下 → `ParamAngleX/Y` | ±30 度 |
-| `FaceAngleZ` | 歪头 → `ParamAngleZ` | ±90 度 |
-| `FacePositionX/Y/Z` | 面部位置偏移 | ±15 / ±15 / ±10 |
-| `BodyAngleX/Y/Z` | 身体摆动 → `ParamBodyAngle*` | ±50 |
-| `EyeOpenLeft/Right` | 眨眼 → `ParamEyeLOpen/ROpen` | 0~1（**0.52 ≈ 完全睁开**，本机标定） |
-| `MouthOpen` / `MouthSmile` / `MouthX` | 张嘴 / 嘴角 | 0~1 / 0~1 / ±1 |
-| `BrowLeftY/RightY` | 眉毛 | 0~1 |
-| `CheekPuff` / `TongueOut` | 鼓腮 / 吐舌 | 0~1 |
-
-换模型后若眼睛一直闭着 / 瞪大，在「基础设置 → 眼睛默认开合值」微调。
-
----
-
-## 五、工作原理
-
-```
-每帧 60Hz:
-  GetCursorPos 主动轮询光标 → 归一化 + flip_x/flip_y + 灵敏度
-        │
-        ▼
-  GazeController（眼睛快 / 头部慢，head_follow_ratio = 0.57）
-        │
-        ├─ 底盘层（始终播放，不中断）
-        │    AIRI MAGIC 曲线 60fps 插值 + 呼吸 + 随机眨眼
-        │    + 加权随机动作池（14 个，带包络与交叉淡化）
-        │    跟随时按 curve_while_follow / action_while_follow 略收敛
-        │
-        └─ 叠加层
-             lin 映射到 [x_min,x_max]/[y_min,y_max] + 眼球引导 + 歪头 + 身体联动
-             × follow_weight（FollowBlender 按 enter_s / exit_s 淡入淡出 + smoothstep）
-        ▼
-  18 个参数 clamp 到 VTS 范围 → InjectParameterDataRequest
-        │  fire-and-forget 只发不收 + 后台接收器丢弃回包（避免 RTT 卡帧率）
-        ▼
-  VTS 内部映射表 → Live2D Param* → 模型
+.\build.ps1                 # 窗口程序（不生成安装包，不需要 NSIS）
+.\build.ps1 -Installer      # 窗口程序 + 控制台版 CLI + NSIS 安装包
 ```
 
-实测稳定 **60fps**，发送/接收帧 ≈1:1；总览页可实时查看。
-
----
-
-## 六、文件与数据
+产物位于 `go\build\windows-amd64\`：
 
 | 文件 | 说明 |
-|---|---|
-| [gui.py](gui.py) | **独立原生桌面界面**（tkinter），唯一前端入口 |
-| [main.py](main.py) | 引擎 + CLI（`--headless` / `--list-params` / `--diag`） |
-| [airi_motions.json](airi_motions.json) | 从 AIRI 包提取的 MAGIC 关键帧（184 KB / 2505 帧 / 20Hz 重采样） |
-| [airi_motions_var.json](airi_motions_var.json) | 0.2.2 用 VAR(2)+残差重采样离线生成的 6 条新曲线（196 KB） |
-| [magic_gen.py](magic_gen.py) | VAR 扩样生成脚本（需 numpy，仅生成阶段用；纯 JSON 输出便于重定向落盘） |
-| [run.vbs](run.vbs) / `VTS Plugin.lnk` | **无黑框启动器**（推荐） |
-| [run.bat](run.bat) / [selftest.py](selftest.py) | 兼容启动入口 / 离线自测 |
-| `vts_config.json` | GUI 保存的设置（实时生效） |
-| `vts_token.txt` | VTS 授权 token，删掉即下次重新弹授权 |
+| --- | --- |
+| `VTS 无面捕插件.exe` | 桌面主程序（窗口子系统，双击即用） |
+| `VTS-Mouse-Control-CLI.exe` | 控制台程序，用于 `--calibrate` / `--diag` 等需要终端的命令（由 `build.ps1` 构建） |
+| `vts-mouse-control-setup-<version>-amd64.exe` | Windows x64 安装包（`-Installer` 时由 MyGo / NSIS 生成） |
 
-> 配置与 token 存于 `C:\dsh-work\airi-py\`（GUI「基础设置」页显示实际路径）。本机 `D:\vts_无面捕插件` 对低完整性进程只读；程序会自动探测可写目录。
+> 界面包测试若在此环境无法直接 `go test`，可按 [go/README.md](go/README.md) 的方式先 `go test -c ./internal/ui -o .gobuild\ui.test.exe` 再运行。无真实 VTS 时，`internal/vtstest` 提供假 VTS 服务器用于端到端测试。
 
----
+### Python 参考实现（仓库保留，非当前发行版）
 
-## 七、常见问题
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python gui.py                      # 或双击 run.bat / run.vbs
+python main.py --headless
+```
 
-- **连不上 / 8001 关闭**：VTS 没开 API 或端口不对，改「基础设置」后点「重新连接 VTS」。
-- **窗口启动报 `No module named tkinter`**：用了便携版 Python，请改用系统 Python（见「前置条件」）。
-- **左右 / 上下反了**：「鼠标跟随」页打开对应 X / Y 轴翻转。
-- **进入 / 退出跟随太生硬或太迟钝**：调「① 进入/退出平滑度」的两个时长；越大越柔和、越小越干脆。
-- **鼠标移动时模型完全不动**：检查「跟随叠加层强度」是否为 0、或「模型跟随上下限」是否设成了同一个值。
-- **转头幅度太大 / 太小**：调 X/Y 上下限或输出强度。
-- **待机动作太频繁 / 太安静**：调「播放策略」的动作间隔，或关掉不想要的动作。
-- **模型偶发沿 Y 轴拉长 / 莫名张嘴**：`FaceAngleY` 等参数叠加后超出模型 `Param*` 设计范围。
-  「基础设置 → 模型安全限幅」把「Y 轴角度上限」调小（默认 18°）即可；换模型后增益不同需重新标定。
-- **双击出现黑色 cmd 窗口**：请改用 `VTS Plugin.lnk` 或 `run.vbs` 启动（见「二、运行」）。
-- **设置界面里内容被裁**：已设置 DPI 感知并按物理像素布局；仍不够时可最大化窗口或使用窗口底部横向滚动条。
+根目录的 `build.ps1`、`VTS-Mouse-Control.spec` 与 `requirements-build.txt` 对应 Python 版的 PyInstaller 打包流程；当前 GitHub Release 发布的是 Go 原生版安装包。
+
+### GitHub Actions
+
+推送到 `main`（仅文档改动除外）或在 Actions 页手动触发 `workflow_dispatch` 时，[.github/workflows/release.yml](.github/workflows/release.yml) 会在 `windows-latest` 上执行 `go vet` / `go build` / `go test`，构建安装包、控制台 CLI 与便携 ZIP，连同 `SHA256SUMS*.txt` 一起上传为 Actions Artifacts。正式 Release 由维护者核对产物后手动发布。
 
 ---
 
-## 八、与 AIRI 的差异
+## 项目结构
 
-AIRI 通过 `pixi-live2d-display` + Cubism SDK 直接操作 `Param*` 与 motion group；VTS 插件只能经由 tracking 参数间接驱动，也没有 motion group。因此本插件用「AIRI 原始 MAGIC 关键帧 + 复刻的 Cubism / gaze 子系统行为」经由 18 个参数注入逼近 AIRI 观感，属于**行为级复刻**，而非直接播放 `.motion3.json`。
+```text
+VTS-Mouse-Control/
+├── go/                            # 当前主实现：Go + MyGo 原生桌面版
+│   ├── cmd/vtsmc/                 # 入口与命令行（GUI / headless / diag / calibrate）
+│   ├── internal/                  # engine / input / motion / vts / config / ui / vtstest ...
+│   ├── resources/icon.png         # 桌面图标资源
+│   ├── mygo.json                  # MyGo 应用配置（名称、版本、标识、输出目录）
+│   ├── build.ps1 / run.ps1        # Windows 构建 / 开发运行脚本
+│   ├── go.mod / go.sum
+│   └── README.md                  # Go 版开发说明（设计、验证、已知差异）
+├── main.py / gui.py / webui/      # Python 参考实现（pywebview 壳 + Web 前端）
+├── airi_motions.json              # Python 版待机动作曲线数据（源自 Project AIRI）
+├── airi_motions_var.json          # Python 版扩展随机待机动作曲线数据
+├── selftest.py / magic_gen.py     # Python 离线自测与曲线扩样工具
+├── build.ps1 / VTS-Mouse-Control.spec / requirements*.txt  # Python 旧版打包
+├── version.py                     # Python 版版本与项目元信息
+├── .github/workflows/release.yml  # GitHub Actions 自动构建与发布流水线
+├── CHANGELOG.md                   # 版本更新日志
+├── THIRD_PARTY_NOTICES.md         # 上游与第三方组件版权与许可声明
+├── LICENSE                        # MIT 开源许可证
+└── README.md                      # 本说明文档
+```
 
-0.2.9 起，AIRI 的**合成语义**也已补上：AIRI 的 motion-control 用 owner / weight / release
-合成多个来源，本插件没有混合接口，就在自己的进程里做 —— 跟随层优先、底盘头部让权
-（R1），再用视线锁定把残余摆动抵消掉（R3）。仍缺的两块写在
-[AIRI复刻差距与改进计划_交接文档.md](AIRI复刻差距与改进计划_交接文档.md)：
-R2（用 VTS 的 Hotkey / ExpressionActivation 走模型原生表情，而不是拿 18 个参数硬凑）、
-R4（常驻曲线从 0 播到 64.5 秒再回 0，从不随机进入）。
+---
+
+## 已知限制
+
+- 当前 Release 安装包只包含 Go 桌面主程序；`VTS-Mouse-Control-CLI.exe` 需通过源码构建或 `go run` 使用。
+- Go 版尚未移植 Python 的调试子命令 `--list-params` / `--probe` / `--scope`；`--version` / `--diag` / `--headless` / `--gui` / `--page` / `--calibrate` 可用。
+- 单实例互斥尚未在 Go 版实现，重复启动会打开多个窗口。
+- 注入帧率实测约 57–58 fps（目标 60 Hz），主循环调度损耗仍待优化。
+- 全屏游戏（加速度模式）逻辑与 Python 版逐行一致，但尚未在真实全屏游戏环境下验证。
+- `selftest.py`（Python 自检工具）未移植到 Go；Go 侧由各包单元测试与假 VTS 服务器端到端测试替代。
+- MyGo 1.0.0-beta.12 尚不支持按元素指定字体族，界面数字以固定宽度列与固定小数位代替等宽字体。
+- 安装包未做代码签名，首次运行可能出现 SmartScreen 提示（请先核对 SHA256）。
+
+---
+
+## 反馈与贡献
+
+欢迎通过 Issue 反馈使用问题、分享调参心得，或提交 Pull Request 一起改进本项目。
+
+- **提交问题反馈（Issue）**：请简要描述复现步骤，并附上 Windows 版本、VTube Studio 版本、插件版本以及「运行日志」中的报错信息（注意隐藏个人路径或授权信息）。
+- **参与代码贡献（PR）**：
+  1. Fork 本仓库并新建分支（如 `git checkout -b feat/your-idea`）。
+  2. Go 版改动后至少运行：
+
+     ```powershell
+     cd go
+     go vet ./...
+     go build ./...
+     go test ./...
+     ```
+
+  3. 提交 Pull Request 并说明改动内容与在 VTube Studio 中的实际效果。请勿提交本机生成的 `vts_config.json`、`vts_token.txt`、日志文件或本地 VTS 模型导出配置。
+
+---
+
+## 开源许可证
+
+本项目（**VTS-Mouse-Control**）基于 **[MIT License](LICENSE)** 开源发布（`Copyright (c) 2026 xiadsf`）。
+你可以在遵守 MIT 许可证条款及保留原始版权声明的前提下，自由使用、复制、修改、合并、发布和分发本项目的源代码与构建产物。
+
+所有上游项目及第三方组件的版权归属声明与许可证文本收录于 **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)**，随源码一同提供。Go 版使用的主要开源组件包括：
+
+- **[MyGo](https://github.com/egoist/mygo)** — 纯 Go 跨平台原生 UI 库（MIT License），用于桌面界面与 Windows 安装包构建。
+- **[coder/websocket](https://github.com/coder/websocket)** — WebSocket 客户端（ISC License），用于 VTube Studio API 通信。
+- **[golang.org/x/image](https://pkg.go.dev/golang.org/x/image)**、**[golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys)** — Go 官方扩展库（BSD 3-Clause License）。
+
+---
+
+## 原始项目署名与致谢
+
+本项目在 Live2D 待机与视线控制算法、动作策略及曲线数据集上移植和改编自 **Project AIRI**，在此严格保留原项目的原始署名与版权归属声明：
+
+- **[Project AIRI (`moeru-ai/airi`)](https://github.com/moeru-ai/airi)**
+  - **原始版权声明**：`Copyright (c) 2024-PRESENT Neko Ayaka`（上游团队：Moeru AI Project AIRI Team）
+  - **原项目许可证**：MIT License（完整原文见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）
+  - **移植与参考范围**：
+    - `airi_motions.json`：提取自 AIRI (`@proj-airi/stage-ui-live2d` / `use-live2d-motion-magic`) 的内置 MAGIC 关键帧数据集；`airi_motions_var.json` 与 `magic_gen.py` 基于该数据集离线 VAR(2) 扩样生成。Go 版对应数据位于 `go/internal/motion/`。
+    - `main.py`（Python 参考实现）与 `go/internal/engine`、`go/internal/motion` 中的自然视线分担（`focus-bias.ts`）、视线锁定思路（`view-target.ts`）、扫视非均匀间隔概率分布（`eye-motions.ts` / `gaze.ts`）、二阶弹簧跟随（`motion-control-spring.ts`）、节拍律动（`beat-sync.ts`）以及情绪/策略分组（`constants/emotions.ts`、`controls/policy.ts`）。
+
+同时感谢以下开源项目与官方生态：
+
+- **[VTube Studio](https://denchisoft.com/)** — 提供开放稳定的本地插件接口与参数驱动能力。
+- **[pyvts](https://github.com/Genteki/pyvts)** — Python VTube Studio API 客户端库（MIT License），用于 Python 参考实现。
+- **[pywebview](https://github.com/r0x0r/pywebview)** — 轻量级桌面窗口框架（BSD 3-Clause License），用于 Python 参考实现。
+- **[Live2D Cubism](https://www.live2d.com/)** — 自然眨眼、呼吸与平滑过渡曲线的设计参考来源。

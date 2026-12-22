@@ -1,0 +1,14 @@
+{
+  "name": "VTS 无面捕插件",
+  "slug": "vts-mouse-control",
+  "identifier": "vts.no-face-capture-plugin",
+  "version": "0.4.2",
+  "copyright": "Copyright (c) 2026 xiadsf",
+  "publisher": "xiadsf",
+  "license": "MIT",
+  "main": "./cmd/vtsmc",
+  "out": "build",
+  "resources": [],
+  "ios": { "minimumSystemVersion": "17.0" },
+  "android": { "minSdk": 26 }
+}

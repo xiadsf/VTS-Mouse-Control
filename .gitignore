@@ -6,15 +6,29 @@ __pycache__/
 .Python
 build/
 dist/
+release/
 *.egg-info/
+version_info.generated.txt
 
-# 本机运行产物（配置 / token / 日志实际存于 C:\dsh-work\airi-py\）
+# 本地运行产物（默认存于 %LOCALAPPDATA%\VTS-Mouse-Control\，便携模式下存于项目目录）
+# 防止误提交本地配置、VTS 授权凭证与运行日志
 vts_config.json
+vts_config.backup-*.json
+# 本机 VTube Studio 模型导出配置（含个人模型数据，不入库）
+*_ST版*.json
+*.原始备份.json
 vts_token.txt
+vts_token.txt.*
+vts_probe.json
 vts_engine.log
 vts_launcher.log
+portable.flag
+portable.txt
+.vts_write_test
 *.log
+*.log.*
 *.tmp
+*.temp
 _wtest.txt
 _frames/
 _probe*.py
@@ -22,9 +36,129 @@ _capture*.py
 _extract*.py
 _make_motions.py
 
+# 隐私 / 凭据（防止误提交）
+.env
+.env.*
+.envrc
+*.local
+*.local.*
+# 证书 / 私钥 / 密钥库
+*.pem
+*.key
+*.pfx
+*.p12
+*.crt
+*.cer
+*.der
+*.asc
+*.gpg
+*.pgp
+*.p8
+*.ppk
+*.jks
+*.keystore
+*.kdbx
+*.ovpn
+*.htpasswd
+*.auth
+id_rsa*
+id_ed25519*
+known_hosts
+# 凭证类文件名
+# 注意：刻意不用 *token* / *secret* 这类宽通配，避免把 xxx_token.py 之类的源码静默忽略
+*credential*
+secrets.*
+*_secrets.*
+*.secret
+secret*.json
+token*.json
+*.token
+.netrc
+.npmrc
+.pypirc
+.docker/config.json
+credentials.json
+service-account*.json
+
+# 本机快捷方式（内嵌本地路径 / 计算机名）
+*.lnk
+
+# 生成产物 / 临时目录
+.screenshots/
+.trae-html-share-packages/
+out/
+target/
+tmp/
+temp/
+.cache/
+*.bak
+*.orig
+*.rej
+*.swp
+*.swo
+*~
+*.pid
+
+# 依赖 / 解释器缓存
+node_modules/
+.venv/
+venv/
+env/
+ENV/
+.tox/
+# 工作区便携 Go 工具链与缓存（本机路径，不随仓库分发）
+.toolchain/
+# Go 测试编译临时目录
+go/.gobuild/
+.eggs/
+*.egg
+pip-wheel-metadata/
+site-packages/
+pylibs/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+.ipynb_checkpoints/
+
+# 数据库 / 数据转储（本地实例，不入库）
+*.sqlite
+*.sqlite3
+*.db
+*.mdb
+*.accdb
+dump.sql
+*.sql.gz
+
+# 构建产物（二进制；确需入库时用 git add -f）
+*.exe
+*.dll
+*.so
+*.dylib
+
 # 编辑器 / 系统
 .vscode/
+.vs/
 .idea/
+.history/
+*.code-workspace
+*.sublime-project
+*.sublime-workspace
+*.iml
+.project
+.classpath
+.settings/
+nbproject/
 Thumbs.db
+thumbs.db
+Desktop.ini
 desktop.ini
+ehthumbs.db
+$RECYCLE.BIN/
 .DS_Store
+._*
+.Spotlight-V100/
+.Trashes/
+.fseventsd/

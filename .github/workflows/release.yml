@@ -1,0 +1,70 @@
+name: Build (Windows x64)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "LICENSE"
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go 1.27.5
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.5"
+          cache-dependency-path: go/go.sum
+
+      - name: Vet, build and test
+        working-directory: go
+        shell: pwsh
+        run: |
+          go version
+          go vet ./...
+          go build ./...
+          go test ./... -count=1
+
+      - name: Build Windows x64 installer and CLI
+        working-directory: go
+        shell: pwsh
+        run: .\build.ps1 -Installer
+
+      - name: Package portable build and checksums
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dir = "go/build/windows-amd64"
+          $ver = (Get-Content "go/mygo.json" -Raw | ConvertFrom-Json).version
+          $installer = "vts-mouse-control-setup-$ver-amd64.exe"
+          if (-not (Test-Path (Join-Path $dir $installer))) { throw "installer not found: $installer" }
+
+          New-Item -ItemType Directory -Force -Path "release" | Out-Null
+          $zip = "release/VTS-Mouse-Control-v$ver-go-win-x64-portable.zip"
+          Compress-Archive -Force -Path (Join-Path $dir "VTS 无面捕插件.exe"), (Join-Path $dir "VTS-Mouse-Control-CLI.exe"), (Join-Path $dir "icon.png") -DestinationPath $zip
+          Copy-Item (Join-Path $dir $installer) "release/$installer" -Force
+
+          $insHash = (Get-FileHash "release/$installer" -Algorithm SHA256).Hash.ToLower()
+          $zipHash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          Set-Content -Encoding ascii "release/SHA256SUMS-installer.txt" -Value "$insHash  $installer"
+          Set-Content -Encoding ascii "release/SHA256SUMS.txt" -Value "$zipHash  $(Split-Path $zip -Leaf)"
+          Get-Content "release/SHA256SUMS-installer.txt"
+          Get-Content "release/SHA256SUMS.txt"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: VTS-Mouse-Control-go-win-x64
+          path: |
+            release/*setup*.exe
+            release/*.zip
+            release/SHA256SUMS*.txt

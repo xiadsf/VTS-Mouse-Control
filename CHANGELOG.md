@@ -1,5 +1,134 @@
 # 更新日志
 
+## 0.4.2 (2026-12-04)
+
+**新增项目图标，替换窗口 / 任务栏 / 启动快捷方式的图标。**
+
+### 改动
+- 新增 [icon.ico](icon.ico)：靛蓝渐变圆角方块（对齐 `webui` 主色 `#4f46e5`）+ 白色鼠标指针
+  + 右上角「注视焦点」圆点与两道朝向指针的弧线，表达「模型视线跟随鼠标」。
+  内含 16 / 24 / 32 / 48 / 64 / 128 / 256 共 7 个尺寸。
+- [gui.py](gui.py)：`webview.start()` 传入 `icon=icon.ico`（文件缺失时传 `None`，界面照常启动）。
+  此前未设置图标，窗口与任务栏显示的是 `pythonw.exe` 的默认图标。
+- `VTS Plugin.lnk`：`IconLocation` 由空（沿用 `wscript.exe` 图标）改为 `icon.ico,0`。
+
+### 后续（仓库维护，未发版）
+- **彻底移除 `VTS Plugin.lnk`**：该快捷方式内嵌本机路径与计算机名，不应入库。
+  已用 `git filter-branch` 从全部 refs（master + 7 个 tag）移除 `*.lnk`，删除 `refs/original`、
+  `reflog expire --expire=now --all`、`gc --prune=now`，工作区文件一并删除。
+  启动方式改为直接运行 [run.vbs](run.vbs) / [run.bat](run.bat)。
+  - 验证：`git log --all --name-only` 与 `git rev-list --all --objects` 均无 lnk；
+    `git fsck --full` 无 dangling / unreachable；对象数 163 → 132。
+  - 逐 commit 对比备份（master 18 个提交 + 7 个 tag）：提交元信息与 tree 内容除 lnk 外**完全一致**。
+  - 注意：所有被重写的提交 hash 已变化（master `a3fd102` → `ffb230e`，
+    v0.1.3 / v0.2.0 / v0.2.1 / v0.2.2 同步更新；v0.1.0~v0.1.2 指向的提交本就不含 lnk，未变）。
+    仓库无远程，无需 force push。
+
+### 验证
+- 各尺寸帧导出核对：16px 下指针与圆点仍可辨认，32px 及以上清晰。
+- 真机启动 `gui.py` 后读取窗口图标位图：`WM_GETICON` 的 big（32×32）与 small（16×16）
+  与 `icon.ico` 对应帧**像素 100% 匹配**；`webview` 未设置 AppUserModelID，
+  任务栏按钮图标直接取自窗口图标。
+- 快捷方式属性回读：`IconLocation = D:\vts_无面捕插件\icon.ico,0`，`TargetPath` / `Arguments` 未变。
+- 任务栏目视确认未做：验证时前台是全屏游戏，任务栏被遮挡。
+
+## 0.4.1 (2026-12-04)
+
+**引擎缺陷修复：`VTSClient.request()` 在注入工况下取到过期回包。**
+
+### 问题
+「从 VTS 读取」在引擎运行时恒为 0 个表情 / 热键，「模型自带表情」通道因此无法配置。
+根因在 [main.py](main.py) 的 `VTSClient.request()`：暂停后台 drain 后委托
+`pyvts.request()`，而后者只 `recv()` 一次；引擎每秒注入 60 帧、VTS 每帧都回
+`InjectParameterDataResponse`，缓冲区里堆满注入回包，于是取到的是过期回包。
+雪上加霜的是 `requestHotKeyList()` / `requestTriggerHotKey()` 与注入请求共用
+pyvts 默认的 `requestID = "SomeID"`，即使按 requestID 匹配也无法区分。
+
+### 改动
+- `VTSClient.request()` 改为自行发包并循环 `recv()`：
+  1. 暂停后台 drain（避免并发 `recv`）；
+  2. 给每条请求生成唯一 `requestID`（`vtsplugin-<毫秒时间戳>-<序号>`，VTS 原样回显）；
+  3. 循环取包直到 `requestID` 命中，或 `messageType` 命中推导出的响应类型
+     （`XxxRequest` → `XxxResponse`，用于兜底 VTS 不回显 requestID 的情况）；
+  4. 其余回包（含全部 `InjectParameterDataResponse`）直接丢弃并计数；
+  5. 单次请求最长等 5 秒，超时抛 `asyncio.TimeoutError` 并在日志里带上丢弃条数；
+  6. `finally` 中恢复 drain（正常返回与异常路径都会恢复）。
+- 注入主循环（`send()` fire-and-forget + 后台 drain）**未改动**。
+
+### 验证
+- `python -m py_compile main.py` 通过；`python selftest.py` 全部自测通过。
+- 真机端到端（VTS 运行、60fps 注入持续进行时）：
+  - `list_expressions()` 连续 3 次均返回 `ExpressionStateResponse`、**22 个表情**，单次耗时约 6ms；
+  - `list_hotkeys()` 连续 3 次均返回 `HotkeysInCurrentModelResponse`、**20 个热键**；
+  - `set_expression(True/False)` 返回 `ExpressionActivationResponse`、无 `errorID`，
+    表情 `active` 依次变为 `true` → `false`（已还原）；
+  - `trigger_hotkey()` 返回 `HotkeyTriggerResponse`、无 `errorID`，
+    ToggleExpression 触发一次 `active=true`、再触发一次回到 `false`（已还原）；
+  - 真实 `engine_loop()` 下触发「从 VTS 读取」：`VTS 探测：22 个表情 / 20 个热键`，
+    `status.vts_probe` / `model_expressions` / `model_hotkeys` 均有数据；
+    测试前后 `vts_config.json` 哈希一致（`DE1C4434…DED88`），未改动用户配置。
+
+## 0.4.0 (2026-12-04)
+
+**前端 GUI 整体重构：tkinter 自绘 → pywebview 壳 + Web 前端，设计语言彻底更换。**
+
+### 问题
+1. 界面是 0.2.3 起沿用的「黑白灰极简」tkinter 自绘控件：触发区偏小、滑块只能拖不能精确键入、
+   危险操作一键生效没有确认、视觉多年未变。
+2. 三个已知交互缺陷一直未修：
+   - 「打开标定向导」调 `self.toast(...)`（`Toast` 实例不可调用）→ 必抛 `TypeError`；
+   - 日志页只在 `len(logs)` 变化时重填，引擎日志满 200 行后**永久停止刷新**；
+   - 「清空显示」只清控件，下一轮轮询立刻把 200 行全部填回。
+3. 「恢复本页默认」在「鼠标跟随」页只恢复 `follow.*`，同页的 `blend.*` / `focus.*` / `spring.*`
+   不会被恢复，与按钮文案不符。
+4. 「关于」页模型信息、表情通道探测结果是构建期快照，必须重进页面才更新；
+   「手动中心 X / Y」也必须重进页面才出现。
+
+### 改动
+- **架构**：`gui.py` 重写为 pywebview 宿主（WebView2 内核），加载 `webui/index.html`；
+  引擎仍在后台 daemon 线程 `asyncio.run(E.engine_loop())`，仍与界面共享同一个 `AppState`，
+  **无 HTTP / 无 IPC**。前端通过 `window.pywebview.api` 调用 `Api`。
+- **并发安全**：pywebview 的 `js_api` 回调是多线程的，而 `main.py` 的 `save()` 文件写在锁外；
+  宿主用一把 `io_lock` 串行化所有配置写入与落盘（300ms 防抖 + `save_now`）。
+- **写入夹取**：`set_config` 写之前按 `CONFIG_LIMITS` / 动作池规则夹取并定型
+  （旧版绕过 `sanitize()`，越界值会先落盘）。
+- **设计语言**：新增 `webui/styles/tokens.css` 令牌体系（颜色 / 字体 / 4px 间距 / 圆角 /
+  5 级阴影 / 动效 / 层级），「现代圆润卡片 · 靛蓝主色」，亮/暗双主题；组件层禁止写死颜色。
+  规范文档：[webui/样式规范.md](webui/样式规范.md)。
+- **交互**：开关整行可点、触发区 ≥ 40px、滑块旁带精确数值框、页头固定（保存按钮始终可达）、
+  自绘下拉框支持键盘、危险操作（恢复默认 / 批量停用）加二次确认弹窗。
+- **响应式**：窗口宽度 < 980px 侧栏自动收成图标条、控件单列、动作池表格转卡片列表；
+  窗口尺寸按系统 DPI 换算后落在工作区内（修复高分屏下窗口压到任务栏）。
+- **修复**：标定按钮 toast 异常；日志页改为按累计行数判断新日志（满 200 行仍刷新）；
+  「清空显示」只隐藏已有输出；「恢复本页默认」改为真正按页恢复
+  （follow → follow / blend / focus / spring，idle → idle / emotion / beat，game → game）；
+  关于页模型信息与表情探测结果改为实时刷新；「手动中心 X / Y」随 `center_mode` 即时显隐。
+- **新增**：`reload_config`（从磁盘重新载入 —— 标定向导是子进程写配置，父进程内存会变旧）。
+- 依赖：`requirements.txt` 增加 `pywebview>=6.2.1`。
+
+### 已知问题（引擎侧，0.4.0 未修改 → 已在 0.4.1 修复）
+- **「从 VTS 读取」恒为 0 个表情 / 热键**，导致「模型自带表情」通道无法配置。
+  根因在 [main.py](main.py) 的 `VTSClient.request()`：暂停后台 drain 后只 `recv()` 一次，
+  而引擎每秒注入 60 帧、VTS 每帧都回包，缓冲区里堆满 `InjectParameterDataResponse`，
+  于是取到的是过期回包（`requestID=SomeID`）而不是本次请求的响应。
+  - 实测证据：空闲时 `ExpressionStateResponse`（22 个表情）；处于注入工况时同一请求返回
+    `InjectParameterDataResponse`（0 个）；改为「按 requestID 循环取包」后恢复 22 个（丢弃 1 条过期回包）。
+  - 影响范围：`list_expressions` / `list_hotkeys` / `trigger_hotkey` / `set_expression` 都走这个方法。
+  - **修复见 0.4.1**：`request()` 改为唯一 `requestID` + 循环取包 + 超时，实测注入工况下
+    稳定返回 22 表情 / 20 热键。`python main.py --probe-vts` 仍可作为独立的只读导出工具。
+
+### 验证
+- 静态核对：旧版暴露的 94 条配置路径全部出现在 `webui/scripts/schema.js` 且存在于
+  `default_config()`；页面 id、按钮 action、图标名、CSS 令牌引用全部一致。
+- 运行探针（pywebview 真窗口，`STATE.save` / `STATE.log` 打成内存版，**未写用户配置**）：
+  **53 项检查全通过** —— 7 个页面渲染、实时读数、开关 / 滑块 / 数字框 / 下拉框写入、
+  越界夹取与回写、条件渲染、动作池 25 行与分组折叠、试播、表情映射 9 个下拉、
+  确认弹窗、多段恢复默认、亮/暗主题、侧栏折叠、日志分级与清空、复制路径、
+  940px / 700px 响应式（侧栏自动收起、无横向溢出）、窗口落在工作区内、无 JS 错误。
+- `python selftest.py`：**17 节 166 项全 OK / 0 FAIL**（`main.py` 未改动）。
+- 用户活配置 `C:\dsh-work\airi-py\vts_config.json` 全程未被改写（mtime 与 `enter_s 0.85` /
+  `output_gain 0.70` / `gain_y 0.35` 等原值保持不变）。
+
 ## 0.3.5 (2026-11-24)
 
 **R9 剩余工程项：配置版本缓存 + 错误路径可观测。**
